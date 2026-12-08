@@ -41,6 +41,7 @@ async function boot() {
   const fx = new FX(scene);
   const viewmodel = new Viewmodel(envMap, fx.glowTex);
   pipeline.setup(scene, camera, viewmodel.scene, viewmodel.camera);
+  await viewmodel.loadArms(`${import.meta.env.BASE_URL}models/pilot-arms.glb`);
   const audio = new Audio();
   const hud = new HUD();
   const pad = new Gamepads();
