@@ -129,6 +129,7 @@ src/world/level.js      greybox layout data (boxes, signs, dummies, checkpoints)
 src/render/pipeline.js  composer, bloom, grade shader + timeline uniforms   (BVS port)
 src/render/warmup.js    compile + draw-everything warm-up, all layers       (BVS port)
 src/render/viewmodel.js rifle + arms + Hinge cuff, sway/bob/kick/reload     (BVS port)
+src/render/rifle.js     detailed rifle loader + PBR materials (v4)
 src/render/rigArms.js   skinned first-person arms v3 (glove + sleeve, PBR materials) driven from the viewmodel rig
 src/render/arms.js      procedural pilot arms: fallback if the arm model fails to load
 tools/cut-arms.py       cuts the two arms out of the Quaternius character (base for the next step)
@@ -214,4 +215,16 @@ The files were copied into this repo and then adapted. The BVS repo itself wasn'
     ambient-occlusion atlas on a second UV set. These new parts are original work, released with
     this repo. Materials and the procedural twill/webbing detail normals are made in code
     (`src/render/rigArms.js`). The glTF is uncompressed (no Draco/meshopt), so it needs no decoder.
+  - v4 (`tools/build-arms-v4.py`): the same build with a cleaner sleeve (two deliberate diagonal
+    folds, one bunch ring and an elbow crease instead of noisy folds; a slimmer rolled cuff). The
+    v3 bare-fingertip slot is now worn as a full-finger glove, and the stitching (finger side
+    seams, knuckle-panel seam, wrist seam) and palm scuffing are shaded in code.
+- **Viewmodel rifle** (`public/models/rifle.glb`, `rifle-ao.jpg`): the "Sexton" carbine, an
+  original design (no real-world model, brand or logo), built procedurally by
+  `tools/build-rifle-v4.py` (Blender as a Python module): extruded and intersected profiles,
+  boolean cuts (M-LOK-style slots, ejection port, magwell, compensator ports), angle-limited
+  bevels and weighted normals, plus a baked atlas (AO, edge-wear mask, cavity). Original work,
+  released with this repo; no third-party asset is used. PBR materials and the procedural
+  detail normals (cerakote orange peel, brushed steel, polymer grain, grip stipple) are made in
+  `src/render/rifle.js`.
 

@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { Builder, rbox, cyl, sphere, torus } from './builder.js';
 import { armMaterials, handFrame, buildHand, buildForearm } from './arms.js';
 import { RigArms, loadArmsAssets, frame, ARM_SCALE } from './rigArms.js';
+import { loadRifleAssets, buildRifle } from './rifle.js';
 import { damp, rand, clamp, lerp } from '../core/utils.js';
 import { RELOAD } from '../entities/player.js';
 
@@ -46,7 +47,7 @@ const _undo = new THREE.Quaternion();
 export const STRIP = { then: new THREE.Color(1.0, 0.72, 0.22), now: new THREE.Color(0.25, 0.9, 0.82), deny: new THREE.Color(1.0, 0.12, 0.08) };
 
 const _hm = new THREE.Matrix4(), _fm = new THREE.Matrix4(), _fs = new THREE.Matrix4(), _dir = new THREE.Vector3(), _sh = new THREE.Vector3();
-const _mt = new THREE.Matrix4(), _ms = new THREE.Vector3();
+const _mt = new THREE.Matrix4(), _ms = new THREE.Vector3(), _eul = new THREE.Euler();
 
 /* Viewmodel light rig per timeline: key (upper left, front), fill (low right), rim (behind right). */
 export const LOOK = {
@@ -79,46 +80,64 @@ function lerpPose(dst, a, b, t) {
  * index along the side, the other fingers wrapping under, thumb over the top.
  */
 const OPEN = { index: [[0.15, 0.1], [0.1], [0.05]], middle: [[0.15], [0.1], [0.05]], ring: [[0.2, -0.05], [0.15], [0.05]], pinky: [[0.25, -0.12], [0.2], [0.1]], thumb: [[0.1, 0.5], [0.1], [0.05]] };
-const MAGGRIP = { index: [[-0.075, 0.006], [0.891], [0.453]], middle: [[0.266, -0.019], [0.913], [0.391]], ring: [[0.597], [0.959], [0.484]], pinky: [[0.475, 0.2], [0.875], [0.531]], thumb: [[0.4, 0.2], [0.3], [0.2]] };
 export const RIG_POSE = {
   hingeRoll: Math.PI,
-  hip: [0.115, -0.045, -0.43], hipRot: [-0.18, 0.29, 0.17], fov: 62,
-  // grips below were settled by a fingertip contact solve against the gun's boxes (tips on the
-  // surface, joints >= 8.5 mm clear, palm 2.4-4 cm off, index tip on the trigger blade)
+  // hip placement: low right, canted in, muzzle on the crosshair; the stock is folded along the
+  // right side so nothing slabs across the frame. armScale: [support, trigger] draw scale.
+  hip: [0.2, -0.06, -0.52], hipRot: [0.15, 0.3, 0.3], fov: 62, armScale: [1.1, 0.92],
+  // grips settled by a fingertip contact solve against the rifle (tips on the surface, joints
+  // >= 8.5 mm clear, palm 2.4-4 cm off, index tip on the trigger blade), then smoothed by hand
   support: {
-    wrist: [-0.074, 0.01, -0.223], fingers: [-0.034, 0.35, -0.92], palm: [1.081, -0.594, 0.15], shoulder: [-0.24, -0.42, 0.05], elbow: [-0.42, -0.58, 0.7],
+    // palm-up cup under the handguard near the receiver: fingers wrap the far side, thumb along
+    // the near side, so the handguard and the knuckles both read
+    wrist: [-0.055, -0.077, -0.15], fingers: [0.3, 0.181, -1], palm: [0.15, 0.88, 0.203], shoulder: [-0.24, -0.42, 0.05], elbow: [-0.3, -0.75, 0.6],
     pose: {
-      index: [[0.727, 0.053], [0.613, 0], [0.264, 0]], middle: [[0.468, -0.028], [0.745, 0], [0.202, 0]], ring: [[1.153, 0.008], [1.258, 0], [0.738, 0]],
-      pinky: [[1.139, 0.004], [0.973, 0], [0.664, 0]], thumb: [[0.011, -0.175], [0.145, -0.144], [0.155, 0]],
+      index: [[1.15, 0.07], [0.6, 0], [0.2, 0]], middle: [[0.45, -0.05], [0.6, 0], [0.3, 0]], ring: [[0.5, -0.1], [0.75, 0], [0.6, 0]],
+      pinky: [[0.8, 0], [0.9, 0], [0.45, 0]], thumb: [[-0.02, -0.213], [-0.083, -0.141], [0.006, 0]],
     },
   },
   trigger: {
-    wrist: [0.066, -0.124, 0.186], fingers: [-0.247, -0.036, -1.154], palm: [-0.938, 0.306, 0.053], shoulder: [0.26, -0.42, 0.3], elbow: [0.35, -0.42, 0.84],
+    wrist: [0.056, -0.134, 0.186], fingers: [-0.147, 0.083, -0.726], palm: [-0.935, 0.394, 0.05], shoulder: [0.26, -0.42, 0.3], elbow: [0.35, -0.42, 0.84],
     pose: {
-      index: [[0.183, -0.022], [0.783, 0], [0.914, 0]], middle: [[0.948, 0.003], [1.148, 0], [0.242, 0]], ring: [[0.909, 0.003], [1.219, 0], [0.297, 0]],
-      pinky: [[0.777, 0], [1.142, 0], [0.445, 0]], thumb: [[0.731, -0.044], [-0.2, 0], [-0.2, 0]],
+      index: [[0.175, 0.159], [0.517, 0], [0.594, 0]], middle: [[0.885, -0.041], [1.125, 0], [0.515, 0]], ring: [[0.839, -0.01], [1.258, 0], [0.578, 0]],
+      pinky: [[0.8, -0.009], [1.173, 0], [0.82, 0]], thumb: [[0.786, 0.072], [-0.2, 0.1], [-0.2, 0]],
     },
   },
   reload: {
-    // fingers open, about to close on the old mag
-    reach: { wrist: [-0.085, -0.215, 0.03], fingers: [0.05, -0.45, -1.2], palm: [0.95, 0.25, 0.3], elbow: [-0.5, -0.68, 0.53], pose: OPEN },
-    // holding the lower half of the mag from the left/front (contact-solved), so the top of the
-    // mag and the magwell stay visible above the hand
-    pull: { wrist: [-0.051, -0.185, -0.003], fingers: [0.025, -0.519, -1.286], palm: [0.969, 0.212, 0.25], elbow: [-0.45, -0.72, 0.53], pose: MAGGRIP },
-    // down at the chest rig (off screen) with the fresh mag
-    low: { wrist: [-0.14, -0.42, 0.12], fingers: [0.15, -0.3, -0.95], palm: [1, 0.2, 0.1], elbow: [-0.4, -0.8, 0.45], pose: MAGGRIP },
-    // fresh mag lined up 7 cm under the magwell, tipped forward
-    insert: { wrist: [-0.055, -0.258, 0.012], fingers: [0.025, -0.36, -1.3], palm: [0.969, 0.25, 0.25], elbow: [-0.45, -0.75, 0.48], pose: MAGGRIP },
-    // seated: the mag rides the hand rigidly relative to this pose (mag at MAG_AT)
-    seat: { wrist: [-0.051, -0.185, -0.003], fingers: [0.025, -0.519, -1.286], palm: [0.969, 0.212, 0.25], elbow: [-0.45, -0.72, 0.53], pose: MAGGRIP },
-    // empty reload: flat hand slaps the bolt release on the left of the receiver (the hand stays
-    // low; a reach to the rear charging handle put the forearm in front of the lens)
-    charge: {
-      wrist: [-0.085, -0.105, 0.06], fingers: [0.12, 0.55, -0.83], palm: [1, -0.1, 0.15], elbow: [-0.45, -0.75, 0.48],
+    // hand closed round the seated mag (contact-solved); every mag-carrying key below is this
+    // grip moved rigidly (see magKey), so the mag never slides in the fingers
+    pull: {
+      wrist: [-0.038, -0.201, 0.003], fingers: [0.101, -0.037, -1.063], palm: [0.956, -0.019, 0.203], elbow: [-0.45, -0.72, 0.53],
+      pose: { index: [[1.358, 0.003], [1.284, 0], [0.587, 0]], middle: [[1.028, 0], [1.556, 0], [0.627, 0]], ring: [[0.925, -0.044], [1.509, 0], [0.723, 0]], pinky: [[1.045, -0.069], [1.533, 0], [0.742, 0]], thumb: [[0.042, 0.278], [-0.2, 0.3], [-0.2, 0]] },
+    },
+    // open hand just in front of the mag, about to close
+    reach: { wrist: [-0.06, -0.19, 0.02], fingers: [0.15, -0.1, -1.0], palm: [0.95, 0.1, 0.25], elbow: [-0.45, -0.72, 0.53], pose: OPEN },
+    // flat hand under the floorplate for the palm tap
+    tap: { wrist: [-0.022, -0.272, -0.005], fingers: [0.25, 0.12, -1.0], palm: [0.05, 1, 0.1], elbow: [-0.35, -0.8, 0.5], pose: OPEN },
+    // empty reload: heel of the hand slaps the bolt release on the left of the lower
+    bolt: {
+      wrist: [-0.07, -0.085, 0.03], fingers: [0.1, 0.75, -0.65], palm: [1, -0.05, 0.1], elbow: [-0.45, -0.75, 0.48],
       pose: { index: [[0.15, 0.05], [0.15], [0.1]], middle: [[0.2], [0.2], [0.1]], ring: [[0.3, -0.05], [0.3], [0.15]], pinky: [[0.4, -0.1], [0.35], [0.2]], thumb: [[0.2, 0.4], [0.1], [0.05]] },
     },
   },
 };
+
+/* ---------------------------------------------------------------- keyframed reload
+ * Each reload is a list of keys [time (fraction of RELOAD.in/out-relative phase), pose, ease].
+ * ease names the curve INTO that key: 'out' (decelerate), 'in' (accelerate), 'io', 'back'
+ * (overshoot then settle), 'snap' (fast attack with a small overshoot). Mag-carrying poses are
+ * the 'pull' grip moved rigidly about the mag (magKey). Gun channels (tilt toward the camera,
+ * impact springs) are keyed the same way in reloadGun().
+ */
+const EASE = {
+  lin: (t) => t,
+  out: (t) => 1 - (1 - t) ** 3,
+  in: (t) => t * t * t,
+  io: (t) => (t < 0.5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2),
+  back: (t) => { const c = 1.9, u = t - 1; return 1 + (c + 1) * u * u * u + c * u * u; },
+  snap: (t) => { const c = 1.2, u = t - 1; return t < 1 ? 1 + (c + 1) * u * u * u + c * u * u : 1; },
+};
+
 
 const ramp = (v, a, b) => { const t = clamp((v - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
 
@@ -209,18 +228,21 @@ export class Viewmodel {
     this.support.add(this.supportHand, this.supportArm);
     // the Hinge: bronze and ceramic cuff over the glove gauntlet with a woven light strip, left wrist
     const hb = new Builder();
-    hb.add(M.bronze, cyl(0.039, 0.042, 0.06, 18, true), 0, 0, 0.09, Math.PI / 2, 0, 0);
-    hb.add(M.ceramic, torus(0.0405, 0.0055, 6, 22), 0, 0, 0.061);
-    hb.add(M.ceramic, torus(0.0425, 0.0055, 6, 22), 0, 0, 0.119);
-    for (let i = 0; i < 3; i++) hb.add(M.bronze, rbox(0.02, 0.01, 0.016, 0.003, 1), 0, 0.042, 0.072 + i * 0.018);
+    // v4: slim band (2.4 cm) with fine ceramic edge rings and a small hinge-knuckle module on top
+    hb.add(M.bronze, cyl(0.0398, 0.0408, 0.024, 40, true), 0, 0, 0.09, Math.PI / 2, 0, 0);
+    hb.add(M.ceramic, torus(0.0402, 0.0019, 8, 48), 0, 0, 0.0785);
+    hb.add(M.ceramic, torus(0.0412, 0.0019, 8, 48), 0, 0, 0.1015);
+    hb.add(M.bronze, rbox(0.017, 0.0065, 0.026, 0.0025, 2), 0, 0.0425, 0.09);
+    hb.add(M.ceramic, cyl(0.0032, 0.0032, 0.021, 16), 0, 0.0462, 0.084, 0, 0, Math.PI / 2);
+    hb.add(M.ceramic, cyl(0.0032, 0.0032, 0.021, 16), 0, 0.0462, 0.096, 0, 0, Math.PI / 2);
     this.hingeCuff = hb.build(new THREE.Group());
     this.supportArm.add(this.hingeCuff);
     this.stripMat = new THREE.MeshBasicMaterial({ color: STRIP.then.clone().multiplyScalar(1.5) });
-    const strip = new THREE.Mesh(new THREE.TorusGeometry(0.0432, 0.003, 4, 28), this.stripMat);
+    const strip = new THREE.Mesh(new THREE.TorusGeometry(0.0414, 0.0013, 6, 64), this.stripMat);
     strip.position.z = 0.09;
     this.hingeCuff.add(strip);
-    const stripB = new THREE.Mesh(new THREE.BoxGeometry(0.005, 0.004, 0.05), this.stripMat);
-    stripB.position.set(0, 0.0485, 0.091);
+    const stripB = new THREE.Mesh(new THREE.BoxGeometry(0.0026, 0.0012, 0.022), this.stripMat);
+    stripB.position.set(0, 0.0458, 0.09);
     this.hingeCuff.add(stripB);
 
     const TF = handFrame(TRIGGER_WRIST.toArray(), [-0.25, -0.32, -0.91], [-1, 0, 0]);
@@ -232,6 +254,7 @@ export class Viewmodel {
       thumb: [[-1, -0.25, 0.05], [-0.3, -0.05, -1], [-0.1, 0.15, -1]],
     });
     b.build(gun);
+    this.procGun = [...gun.children]; // box placeholder, hidden once the rifle model loads
     this.triggerHand = tb.build(new THREE.Group());
     gun.add(this.triggerHand);
     this.triggerArm = arm(TRIGGER_WRIST, { sleeveAt: 0.075, patch: 1.4 });
@@ -247,6 +270,7 @@ export class Viewmodel {
     const dot = new THREE.Mesh(sphere(0.0018, 8, 6), new THREE.MeshBasicMaterial({ color: new THREE.Color(8, 0.5, 0.2) }));
     dot.position.set(0, 0.113, -0.015);
     gun.add(lens, dot);
+    this.lens = lens; this.dot = dot;
 
     const flashMat = new THREE.SpriteMaterial({ map: glowTex, color: new THREE.Color(7, 3.6, 1.1), blending: THREE.AdditiveBlending, depthWrite: false, transparent: true });
     this.flash = new THREE.Group();
@@ -304,11 +328,45 @@ export class Viewmodel {
   /** Refused shift: a sideways jolt, strip red. */
   denyJolt() { this.denyT = 0; this.hingeFlash = 1; }
 
+  /** Swap the box placeholder for the detailed rifle (public/models/rifle.glb); keeps the boxes on failure. */
+  async loadRifle(baseUrl) {
+    try {
+      const R = buildRifle(await loadRifleAssets(baseUrl));
+      const { parts: P, points: Q } = R;
+      for (const o of this.procGun) o.visible = false;
+      for (const o of [...this.mag.children, ...this.charge.children]) o.visible = false;
+      this.gun.add(P.Body, P.BoltRelease, P.Trigger, P.Lens);
+      P.Mag.position.set(0, 0, 0);
+      this.mag.add(P.Mag);
+      this.charge.add(P.Charge);
+      this.boltRelease = P.BoltRelease; this.trigger = P.Trigger;
+      MAG_AT.copy(Q.MagAt);
+      SIGHT.y = -Q.Sight.y;
+      this.muzzleLocal.copy(Q.Muzzle);
+      this.flash.position.copy(Q.Muzzle).z -= 0.02;
+      this.light.position.copy(Q.Muzzle).y += 0.06;
+      this.lens.visible = false;
+      this.dot.position.copy(Q.Sight).z -= 0.004;
+      this.dot.scale.setScalar(0.75);
+      this.accentMat = R.materials.Accent;
+      this.scene.remove(this.dropped);
+      this.dropped = this.mag.clone();
+      this.dropped.visible = false;
+      this.scene.add(this.dropped);
+      this.rifle = R;
+      return true;
+    } catch (err) {
+      console.warn('Rifle model failed to load, using the placeholder:', err);
+      return false;
+    }
+  }
+
   /** Swap the procedural arms for the skinned model (falls back to the procedural arms on failure). */
   async loadArms(baseUrl) {
     try {
       const rig = new RigArms(await loadArmsAssets(baseUrl));
       this.rig = rig;
+      rig.scale.l = this.rigPose.armScale[0]; rig.scale.r = this.rigPose.armScale[1];
       this.scene.add(rig.root);
       // the Hinge rides the left forearm bone, centred on and sized to the glove gauntlet
       const c = rig.section('l', 0.085), lower = rig.sides.l.lower, k = 1 / ARM_SCALE;
@@ -338,41 +396,106 @@ export class Viewmodel {
     rig.driveArm('r', R, _dir.fromArray(P.trigger.elbow).normalize(), _sh.fromArray(P.trigger.shoulder), P.trigger.pose);
   }
 
+  /** Build the reload key poses: grip variants and the mag-carrying keys (the pull grip moved rigidly about the mag). */
+  buildReloadKeys() {
+    const P = this.rigPose, K = P.reload, G = P.support;
+    const copy = (p) => JSON.parse(JSON.stringify(p));
+    const shift = (p, d, el = [0, 0, 0], about = null) => {
+      // M = T(c + d) R(el) T(-c) F(p); c = rotation centre (the held part of the mag)
+      const c = about || _ms.set(0, -0.18, -0.088);
+      _fm.makeTranslation(-c.x, -c.y, -c.z).premultiply(_mt.makeRotationFromEuler(_eul.set(el[0], el[1], el[2])))
+        .premultiply(_fs.makeTranslation(c.x + d[0], c.y + d[1], c.z + d[2]));
+      frame(p.wrist, p.fingers, p.palm, _hm).premultiply(_fm);
+      const e = _hm.elements, q = copy(p);
+      q.wrist = [e[12], e[13], e[14]]; q.fingers = [e[4], e[5], e[6]]; q.palm = [-e[8], -e[9], -e[10]];
+      return q;
+    };
+    const lift = copy(G); lift.wrist[1] += 0.014; lift.wrist[2] += 0.012; lift.elbow = [-0.35, -0.72, 0.6];
+    const keys = {
+      grip: G, lift, reach: K.reach, pull: K.pull, tap: K.tap, bolt: K.bolt,
+      // old mag yanked straight down out of the well, nose kicking back
+      yank: shift(K.pull, [-0.004, -0.085, 0.012], [-0.25, 0, 0.1]),
+      // at the chest rig for the fresh mag (below the frame)
+      low: shift(K.pull, [-0.09, -0.3, 0.12], [0.3, 0.4, 0.5]),
+      // fresh mag presented in the fingers: in front of the lens, left of the magwell, face-on
+      present: shift(K.pull, [-0.07, -0.015, 0.085], [0.08, 0.35, 0.22]),
+      // lined up 4 cm under the well, tipped forward to rock in
+      insert: shift(K.pull, [-0.004, -0.042, 0.004], [0.18, 0, 0.06]),
+      tapDown: shift(K.tap, [0, -0.045, 0.01]),
+      boltPre: shift(K.bolt, [-0.03, -0.012, 0.012]),
+    };
+    keys.low.elbow = [-0.5, -0.8, 0.3]; keys.present.elbow = [-0.55, -0.62, 0.55]; keys.insert.elbow = [-0.45, -0.75, 0.48];
+    keys.yank.elbow = [-0.45, -0.75, 0.48]; keys.tapDown.elbow = K.tap.elbow; keys.boltPre.elbow = K.bolt.elbow;
+    this.rkeys = keys;
+    // [r, key, ease into it]; m: mag events (grab old, release old, take new, seat new)
+    this.rtracks = {
+      tactical: {
+        keys: [[0, 'grip', 'lin'], [0.05, 'lift', 'io'], [0.13, 'reach', 'out'], [0.175, 'pull', 'snap'], [0.215, 'yank', 'in'], [0.3, 'low', 'io'],
+          [0.42, 'present', 'back'], [0.53, 'insert', 'io'], [0.625, 'pull', 'in'], [0.68, 'tapDown', 'out'], [0.725, 'tap', 'snap'], [0.77, 'tapDown', 'out'],
+          [0.93, 'grip', 'back'], [1, 'grip', 'lin']],
+        grab: 0.175, release: 0.225, take: 0.29, seat: 0.64, tap: 0.725,
+        tilt: [[0, 0, 'lin'], [0.11, 1, 'back'], [0.84, 1, 'lin'], [1, 0, 'io']],
+      },
+      empty: {
+        keys: [[0, 'grip', 'lin'], [0.035, 'lift', 'io'], [0.095, 'reach', 'out'], [0.125, 'pull', 'snap'], [0.155, 'yank', 'in'], [0.22, 'low', 'io'],
+          [0.31, 'present', 'back'], [0.41, 'insert', 'io'], [0.485, 'pull', 'in'], [0.53, 'tapDown', 'out'], [0.565, 'tap', 'snap'], [0.6, 'tapDown', 'out'],
+          [0.7, 'boltPre', 'io'], [0.78, 'bolt', 'snap'], [0.83, 'boltPre', 'out'], [0.95, 'grip', 'back'], [1, 'grip', 'lin']],
+        grab: 0.125, release: 0.165, take: 0.21, seat: 0.5, tap: 0.565, bolt: 0.78,
+        tilt: [[0, 0, 'lin'], [0.09, 1, 'back'], [0.86, 1, 'lin'], [1, 0, 'io']],
+      },
+    };
+  }
+
+  /** Scalar keyed curve: [[r, value, ease], ...]. */
+  static curve(keys, r) {
+    if (r <= keys[0][0]) return keys[0][1];
+    for (let i = 1; i < keys.length; i++) {
+      const [t1, v1, e] = keys[i];
+      if (r <= t1) { const [t0, v0] = keys[i - 1]; return v0 + (v1 - v0) * EASE[e]((r - t0) / (t1 - t0)); }
+    }
+    return keys[keys.length - 1][1];
+  }
+
   /**
-   * Rig reload: blend the support hand through the key poses and carry the fresh mag rigidly
-   * (mag = hand * seat^-1 * MAG_AT) from the moment it comes back on screen until it seats.
+   * Rig reload: the support hand follows the keyed poses; the old mag rides the hand from grab
+   * to release (then drops with the hand's motion), the fresh one from take to seat. Gun channels:
+   * tilt toward the camera (with overshoot) and damped impact springs (out, seat, tap, bolt).
    */
-  reloadRig(player) {
-    const P = this.rigPose, G = P.support, K = P.reload, sp = this.sp;
+  reloadRig(player, prev, dt, out) {
+    const G = this.rigPose.support, sp = this.sp;
     lerpPose(sp, G, G, 0);
-    this.magHeld = false;
+    if (!this.rkeys) this.buildReloadKeys();
+    if (this.boltRelease) this.boltRelease.position.x = 0;
+    this.mag.position.copy(MAG_AT); this.mag.quaternion.identity(); this.mag.visible = true;
+    this.charge.position.z = 0; // the rig's empty reload slaps the bolt release instead of racking
+    out.rack = 0;
     if (!player.reloading) return;
-    const r = player.reloadProgress, R = RELOAD[player.reloadKind], empty = player.reloadKind === 'empty';
-    if (r < R.out) {
-      const t = ramp(r, 0.02, R.out);
-      if (t < 0.65) lerpPose(sp, G, K.reach, ramp(t, 0, 0.65));
-      else lerpPose(sp, K.reach, K.pull, ramp(t, 0.65, 1));
-    } else if (r < R.in) {
-      const fetch = ramp(r, R.out, R.out + 0.15), lift = ramp(r, R.out + 0.18, R.in - 0.09), seat = ramp(r, R.in - 0.09, R.in - 0.01);
-      if (lift <= 0) lerpPose(sp, K.pull, K.low, fetch);
-      else if (seat <= 0) lerpPose(sp, K.low, K.insert, lift);
-      else lerpPose(sp, K.insert, K.seat, seat);
-      this.magHeld = r > R.out + 0.15;
-    } else if (empty) {
-      const reach = ramp(r, R.in + 0.05, R.charge - 0.1), pull = ramp(r, R.charge - 0.1, R.charge - 0.025), back = ramp(r, R.charge + 0.04, 0.97);
-      if (back > 0) lerpPose(sp, K.charge, G, back);
-      else lerpPose(sp, K.seat, K.charge, reach);
-      const slap = r < R.charge ? pull : Math.max(0, 1 - (r - R.charge) / 0.025);
-      sp.wrist[0] += slap * 0.014 * (1 - back); // press into the bolt release
-    } else lerpPose(sp, K.seat, G, ramp(r, R.in + 0.04, R.in + 0.24));
-    if (this.magHeld) {
-      // mag local matrix in gun space = F(now) * F(seat)^-1 * T(MAG_AT)
+    const r = player.reloadProgress, R = RELOAD[player.reloadKind], T = this.rtracks[player.reloadKind === 'empty' ? 'empty' : 'tactical'];
+    const ks = T.keys, K = this.rkeys;
+    let i = 1;
+    while (i < ks.length - 1 && r > ks[i][0]) i++;
+    const [t0, a] = ks[i - 1], [t1, b, e] = ks[i];
+    lerpPose(sp, K[a], K[b], EASE[e](clamp((r - t0) / (t1 - t0), 0, 1)));
+    // mag: held old (grab..release), gone (release..take), held new (take..seat), seated after
+    const holdOld = r >= T.grab && r < T.release, holdNew = r >= T.take && r < T.seat;
+    this.mag.visible = !(r >= T.release && r < T.take);
+    if (holdOld || holdNew) {
       frame(sp.wrist, sp.fingers, sp.palm, _fm);
-      frame(K.seat.wrist, K.seat.fingers, K.seat.palm, _fs).invert();
+      frame(K.pull.wrist, K.pull.fingers, K.pull.palm, _fs).invert();
       _mt.makeTranslation(MAG_AT.x, MAG_AT.y, MAG_AT.z).premultiply(_fs).premultiply(_fm);
       _mt.decompose(this.mag.position, this.mag.quaternion, _ms);
-      this.mag.visible = true;
     }
+    if (prev < T.release && r >= T.release) {
+      this.mag.updateWorldMatrix(true, false);
+      this.mag.matrixWorld.decompose(this.dropped.position, this.dropped.quaternion, _ms);
+      this.dropped.visible = true;
+      this.dropV.set(-0.15, -0.6, 0.12);
+    }
+    // gun: tilt toward the camera + impact springs (seconds since each event)
+    out.tilt = Viewmodel.curve(T.tilt, r);
+    const spring = (at, amp) => { const s = (r - at) * R.time; return s > 0 ? amp * Math.exp(-s * 13) * Math.sin(s * 34) : 0; };
+    out.jolt = spring(T.release, -0.5) + spring(T.seat, 1.3) + spring(T.tap, 0.9) + (T.bolt ? spring(T.bolt, 1.2) : 0);
+    if (T.bolt && this.boltRelease) this.boltRelease.position.x = Math.max(0, 1 - Math.abs(r - T.bolt) / 0.03) * 0.0018;
   }
 
   aimArms() {
@@ -423,7 +546,7 @@ export class Viewmodel {
         out.rack = reach * (1 - back);
         out.jolt += bump(R.charge + 0.02, 0.05) * 1.2;
       } else hand.lerpVectors(AT_MAG, REST, ramp(r, R.in + 0.05, R.in + 0.26));
-      if (this.lastReload < R.out && r >= R.out) {
+      if (!this.rig && this.lastReload < R.out && r >= R.out) {
         this.gun.updateMatrixWorld(true);
         this.gun.localToWorld(this.dropped.position.copy(MAG_AT));
         this.dropped.quaternion.copy(this.gun.quaternion);
@@ -431,8 +554,9 @@ export class Viewmodel {
         this.dropV.set(-0.12, -0.25, 0.05);
       }
     }
+    const prev = this.lastReload;
     this.lastReload = r;
-    if (this.rig) { hand.set(0, 0, 0); this.reloadRig(player); }
+    if (this.rig) { hand.set(0, 0, 0); this.reloadRig(player, prev, dt, out); }
     if (this.dropped.visible) {
       this.dropV.y -= 3.6 * dt;
       this.dropped.position.addScaledVector(this.dropV, dt);
@@ -477,6 +601,8 @@ export class Viewmodel {
     this.support.rotation.set(0, 0, -h * 0.25);
     const denying = this.denyT < 0.4;
     this.stripMat.color.copy(denying ? STRIP.deny : STRIP[this.timeline]).multiplyScalar(1.5 + this.hingeFlash * 7);
+    if (this.accentMat) this.accentMat.color.copy(denying ? STRIP.deny : STRIP[this.timeline]).multiplyScalar(1.1 + this.hingeFlash * 4);
+    if (this.trigger) this.trigger.position.z = Math.min(1, this.kick) * 0.004; // trigger pull
     this.aimArms();
     if (this.rig) this.driveRig();
     this.flashT -= dt;
