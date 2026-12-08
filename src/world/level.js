@@ -49,7 +49,7 @@ export const LEVEL = [
   ['both', 'accent', -9.5, 35, 2, 2, 0.5],
   ['both', 'accent', -9.5, 32.5, 2, 2, 1.0],
   ['both', 'accent', -9.5, 30, 2, 2, 1.5],
-  ['both', 'wall', -2, 21, 4, 0.5, 1.1],
+  ['both', 'wall', -3.5, 21, 4, 0.5, 1.1], // low cover, off the centre lane
   ['both', 'crate', 3, 12, 1.2, 1.2, 1.2],
   // yard: one-timeline geometry
   ['then', 'crate', -10.5, 20, 2, 1.2, 1.0], // market stall (THEN)

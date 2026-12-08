@@ -150,7 +150,7 @@ export class Player extends Actor {
       this.dip = Math.min(1, falling / 7);
       game.audio.play('land', null, this.dip);
     }
-    for (const d of game.dummies) if (d.solid) this.separateFrom(d, dt);
+    for (const d of game.dummies) if (d.solid && d.inTimeline(game.timeline)) this.separateFrom(d, dt);
     game.world.collision.resolve(this.pos, this.radius);
 
     const hs = Math.hypot(this.vel.x, this.vel.z);
