@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>HINGE — feel prototype</title>
+  <link rel="icon" href="data:," />
+</head>
+<body>
+  <canvas id="game"></canvas>
+  <div id="loading">WEAVING BOTH TIMELINES…</div>
+
+  <div id="hud" class="hidden" data-timeline="then">
+    <div id="crosshair"><i></i><i></i><i></i><i></i></div>
+    <div id="pip" class="then"></div>
+    <svg id="lockring" viewBox="0 0 34 34"><circle cx="17" cy="17" r="15"></circle></svg>
+    <div id="clear-note"></div>
+    <div id="hitmarker"><i></i><i></i><i></i><i></i><s></s></div>
+    <div id="numbers"></div>
+    <div id="reload-prompt"></div>
+    <div id="toasts"></div>
+    <div id="tl-tag" class="then">THEN</div>
+    <div id="hint">Q · MOUSE4 · LB — SHIFT<br>Door opens in NOW · Bridge stands in THEN</div>
+    <div id="ammo"><label>RIFLE</label><div><span id="ammo-mag">30</span><em>/</em><span id="ammo-res">240</span></div></div>
+  </div>
+  <div id="debug" class="hidden"></div>
+
+  <div id="title" class="screen hidden">
+    <div class="panel">
+      <h1>HINGE</h1>
+      <div class="tag">FEEL PROTOTYPE · F0 – F2</div>
+      <dl class="controls">
+        <dt>W A S D</dt><dd>Move</dd>
+        <dt>MOUSE</dt><dd>Look</dd>
+        <dt>SHIFT</dt><dd>Sprint (hold)</dd>
+        <dt>C / CTRL</dt><dd>Crouch · slide while sprinting</dd>
+        <dt>SPACE</dt><dd>Jump</dd>
+        <dt>LEFT MOUSE</dt><dd>Shoot</dd>
+        <dt>RIGHT MOUSE</dt><dd>Aim down sights</dd>
+        <dt>R</dt><dd>Reload</dd>
+        <div class="shift"><dt>Q · MOUSE4 · LB</dt><dd>SHIFT timeline (THEN ⇄ NOW)</dd></div>
+        <dt>ESC / P</dt><dd>Pause</dd>
+        <dt>M · F3 · K</dt><dd>Mute · debug overlay · back to start</dd>
+      </dl>
+      <div class="legend">Gamepad: sticks move/look · A jump · B crouch/slide · X reload · RT fire · LT aim · L3 sprint · LB shift · Menu pause</div>
+      <div class="go">CLICK TO BEGIN</div>
+    </div>
+  </div>
+
+  <div id="pause" class="screen hidden">
+    <div class="panel">
+      <h2>PAUSED</h2>
+      <div class="opts" id="opts">
+        <label for="sens">SENSITIVITY</label><input id="sens" type="range" min="0.2" max="3" step="0.05" /><span id="sens-value"></span>
+        <label for="flashopt">SHIFT FLASH</label><input id="flashopt" type="range" min="0" max="1" step="0.05" /><span id="flash-value"></span>
+      </div>
+      <div class="go">CLICK TO RESUME</div>
+    </div>
+  </div>
+
+  <script type="module" src="./src/main.js"></script>
+</body>
+</html>
