@@ -1,5 +1,6 @@
 import * as THREE from 'three';
-import { Builder, rbox, cyl, sphere, torus, limb } from './builder.js';
+import { Builder, rbox, cyl, sphere, torus } from './builder.js';
+import { armMaterials, handFrame, buildHand, buildForearm } from './arms.js';
 import { damp, rand, clamp, lerp } from '../core/utils.js';
 import { RELOAD } from '../entities/player.js';
 
@@ -10,8 +11,9 @@ import { RELOAD } from '../entities/player.js';
  * hand dips for a fresh mag, charging-handle snap) with the falling spent mag, the arms that
  * always leave by the bottom edge, and muzzleWorld().
  *
- * HINGE changes: placeholder materials (no BVS textures or coin gloves), linen sleeves, no
- * overcharge aura. Added: the Hinge, a bronze cuff on the left (support) wrist with a woven
+ * HINGE changes: placeholder gun materials, no overcharge aura, and human pilot arms
+ * (src/render/arms.js: tactical gloves with knuckle padding and seams, olive flight-suit
+ * sleeves) gripping the handguard and pistol grip. Added: the Hinge, a bronze cuff on the left (support) wrist with a woven
  * light strip in the timeline colour; hingeKick() (+0.4, decay 18, strip flash) on every
  * shift, and denyJolt() (sideways shudder, strip goes red) on a refused shift.
  * The viewmodel is identical in both timelines: it is the player's constant across the seam.
@@ -22,6 +24,8 @@ const MAG_AT = new THREE.Vector3(0, -0.09, -0.075);
 const AT_MAG = new THREE.Vector3(0.01, -0.12, 0.17);
 const BELOW = new THREE.Vector3(-0.1, -0.36, 0.22);
 const AT_CHARGE = new THREE.Vector3(-0.02, 0.085, 0.33);
+const SUPPORT_WRIST = new THREE.Vector3(-0.058, -0.057, -0.215);
+const TRIGGER_WRIST = new THREE.Vector3(0.05, -0.068, 0.182);
 const SUPPORT_ELBOW = new THREE.Vector3(-0.2, -0.8, 0.56).normalize();
 const TRIGGER_ELBOW = new THREE.Vector3(0.16, -0.85, 0.5).normalize();
 const FORWARD = new THREE.Vector3(0, 0, 1);
@@ -39,8 +43,6 @@ function materials() {
     brass: std(0xb08a4a, 0.85, 0.35),
     cedar: std(0x4e2a18, 0.05, 0.6),
     paint: std(0xffffff, 0.1, 0.6),
-    glove: std(0x4a3b2c, 0.0, 0.85),
-    sleeve: std(0x39404c, 0.0, 0.92), // charcoal-indigo: reads against both timelines
     bronze: std(0x9a6a34, 0.9, 0.38),
     ceramic: std(0xe6e1d6, 0.0, 0.3),
   };
@@ -48,7 +50,7 @@ function materials() {
 
 export class Viewmodel {
   constructor(envMap, glowTex) {
-    const M = materials();
+    const M = { ...materials(), ...armMaterials() };
     this.scene = new THREE.Scene();
     this.scene.environment = envMap;
     this.scene.environmentIntensity = 0.7;
@@ -83,7 +85,9 @@ export class Viewmodel {
     cb.add(D, rbox(0.03, 0.016, 0.022, 0.004, 1), -0.047, 0.026, 0.085);
     cb.add(M.brass, rbox(0.01, 0.02, 0.026, 0.003, 1), -0.062, 0.026, 0.085);
     this.charge = cb.build(new THREE.Group());
-    b.add(P, rbox(0.042, 0.13, 0.055, 0.016), 0, -0.115, 0.095, 0.34, 0, 0);
+    b.add(P, rbox(0.042, 0.13, 0.055, 0.016), 0, -0.118, 0.118, -0.34, 0, 0);
+    for (let i = 0; i < 3; i++) b.add(P, rbox(0.044, 0.006, 0.012, 0.003, 1), 0, -0.1 - i * 0.026, 0.087 + i * 0.009, -0.34, 0, 0); // finger grooves
+    b.add(D, rbox(0.006, 0.026, 0.008, 0.003, 1), 0, -0.084, 0.044, -0.25, 0, 0); // trigger
     b.add(D, torus(0.032, 0.005, 6, 18), 0, -0.078, 0.035, 0, Math.PI / 2, 0);
     b.add(D, cyl(0.016, 0.016, 0.13, 10), 0, -0.008, 0.195, Math.PI / 2, 0, 0);
     b.add(M.cedar, rbox(0.04, 0.052, 0.11, 0.014), 0, -0.022, 0.25);
@@ -93,56 +97,47 @@ export class Viewmodel {
     b.add(D, rbox(0.056, 0.007, 0.036, 0.002, 1), 0, 0.136, 0);
     b.add(D, rbox(0.056, 0.01, 0.036, 0.002, 1), 0, 0.085, 0);
 
-    const G = M.glove;
-    const finger = (to, pts, r) => {
-      for (let i = 0; i < pts.length - 1; i++) limb(to, G, pts[i], pts[i + 1], r);
-      for (const p of pts) to.add(G, sphere(r, 10, 8), ...p);
-    };
-    const arm = (wrist) => {
-      const a = new Builder();
-      a.add(G, sphere(0.029, 14, 10), 0, 0, 0);
-      limb(a, G, [0, 0, 0], [0, 0, 0.082], 0.029, 0.039);
-      limb(a, M.sleeve, [0, 0, 0.09], [0, 0, 0.45], 0.036, 0.046);
-      const group = a.build(new THREE.Group());
-      group.position.set(...wrist);
+    // human pilot arms: support hand cups the handguard, trigger hand wraps the pistol grip
+    const arm = (wrist, opts) => {
+      const group = buildForearm(new Builder(), M, opts).build(new THREE.Group());
+      group.position.copy(wrist);
       return group;
     };
+    const SF = handFrame(SUPPORT_WRIST.toArray(), [0.8, 0.15, -0.58], [0.15, 1, 0]);
     const lb = new Builder();
-    lb.add(G, sphere(0.043, 16, 12), -0.027, -0.058, -0.255, 0, 0, 0.5, 1, 0.82, 1.35);
-    for (let i = 0; i < 4; i++) {
-      const z = -0.304 + i * 0.032;
-      finger(lb, [[-0.025, -0.064, z], [-0.05, -0.034, z], [-0.044, 0.008, z]], 0.0145);
-      finger(lb, [[-0.02, -0.062, z], [0.024, -0.05, z]], 0.0135);
-    }
-    finger(lb, [[-0.045, -0.045, -0.215], [-0.043, 0.0, -0.225], [-0.033, 0.034, -0.25]], 0.016);
+    buildHand(lb, M, SF, 1, {
+      curl: [[1.0, 1.25, 0.7], [1.0, 1.3, 0.7], [1.05, 1.3, 0.7], [1.1, 1.25, 0.6]],
+      spread: [-0.06, 0, 0.05, 0.12],
+      thumbBase: [0.03, 0.035, -0.004],
+      thumb: [[-0.15, 0.22, -1], [0.02, 0.06, -1], [0.05, 0.0, -1]],
+    });
     this.support = lb.build(new THREE.Group());
-    this.supportArm = arm([-0.044, -0.078, -0.24]);
+    this.supportArm = arm(SUPPORT_WRIST, { sleeveAt: 0.13, patch: -1.2 });
     this.support.add(this.supportArm);
-    // the Hinge: bronze and ceramic wrist cuff with a woven light strip, on the left wrist
+    // the Hinge: bronze and ceramic cuff over the glove gauntlet with a woven light strip, left wrist
     const hb = new Builder();
-    hb.add(M.bronze, cyl(0.047, 0.05, 0.075, 18, true), 0, 0, 0.115, Math.PI / 2, 0, 0);
-    hb.add(M.ceramic, torus(0.049, 0.007, 6, 22), 0, 0, 0.078);
-    hb.add(M.ceramic, torus(0.051, 0.007, 6, 22), 0, 0, 0.152);
-    for (let i = 0; i < 3; i++) hb.add(M.bronze, rbox(0.022, 0.012, 0.02, 0.003, 1), 0, 0.05, 0.095 + i * 0.022);
+    hb.add(M.bronze, cyl(0.039, 0.042, 0.06, 18, true), 0, 0, 0.09, Math.PI / 2, 0, 0);
+    hb.add(M.ceramic, torus(0.0405, 0.0055, 6, 22), 0, 0, 0.061);
+    hb.add(M.ceramic, torus(0.0425, 0.0055, 6, 22), 0, 0, 0.119);
+    for (let i = 0; i < 3; i++) hb.add(M.bronze, rbox(0.02, 0.01, 0.016, 0.003, 1), 0, 0.042, 0.072 + i * 0.018);
     hb.build(this.supportArm);
     this.stripMat = new THREE.MeshBasicMaterial({ color: STRIP.then.clone().multiplyScalar(2.2) });
-    const strip = new THREE.Mesh(new THREE.TorusGeometry(0.0515, 0.0035, 4, 28), this.stripMat);
-    strip.position.z = 0.115;
+    const strip = new THREE.Mesh(new THREE.TorusGeometry(0.0432, 0.003, 4, 28), this.stripMat);
+    strip.position.z = 0.09;
     this.supportArm.add(strip);
-    const stripB = new THREE.Mesh(new THREE.BoxGeometry(0.006, 0.004, 0.06), this.stripMat);
-    stripB.position.set(0, 0.0575, 0.117);
+    const stripB = new THREE.Mesh(new THREE.BoxGeometry(0.005, 0.004, 0.05), this.stripMat);
+    stripB.position.set(0, 0.0485, 0.091);
     this.supportArm.add(stripB);
 
-    b.add(G, sphere(0.043, 16, 12), 0.012, -0.108, 0.128, 0.34, 0, 0, 1.05, 1.25, 1.05);
-    b.add(G, sphere(0.033, 14, 10), -0.022, -0.09, 0.127, 0.34, 0, 0, 0.9, 1.1, 1.15);
-    for (let i = 0; i < 3; i++) {
-      const y = -0.104 - i * 0.027, z = 0.058 + i * 0.01;
-      finger(b, [[0.032, y, z + 0.035], [0.006, y - 0.002, z - 0.012], [-0.031, y, z + 0.002], [-0.038, y + 0.003, z + 0.032]], 0.0138);
-    }
-    finger(b, [[0.028, -0.074, 0.105], [0.03, -0.064, 0.055], [0.006, -0.07, 0.024]], 0.0125);
-    finger(b, [[-0.012, -0.067, 0.138], [-0.044, -0.054, 0.105], [-0.044, -0.05, 0.064]], 0.0155);
+    const TF = handFrame(TRIGGER_WRIST.toArray(), [-0.25, -0.32, -0.91], [-1, 0, 0]);
+    buildHand(b, M, TF, -1, {
+      curl: [[0.15, 0.95, 0.55], [0.45, 1.35, 1.0], [0.5, 1.35, 1.0], [0.55, 1.3, 0.95]],
+      spread: [0.05, 0, -0.04, -0.1],
+      thumbBase: [0.032, 0.035, -0.028],
+      thumb: [[-1, -0.25, 0.05], [-0.3, -0.05, -1], [-0.1, 0.15, -1]],
+    });
     b.build(gun);
-    this.triggerArm = arm([0.022, -0.14, 0.158]);
+    this.triggerArm = arm(TRIGGER_WRIST, { sleeveAt: 0.075, patch: 1.4 });
     gun.add(this.mag, this.charge, this.support, this.triggerArm);
     gun.traverse((m) => { m.castShadow = false; m.receiveShadow = false; });
     this.dropped = this.mag.clone();

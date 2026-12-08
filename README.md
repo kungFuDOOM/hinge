@@ -9,9 +9,13 @@ The focus is **game feel, not graphics**. Everything is greybox: boxes, flat gri
 ```bash
 npm install
 npm run dev       # http://localhost:5210  (vite dev server, --host 0.0.0.0)
-npm run build     # static files in dist/ (relative base './', host anywhere)
-npm run preview   # serve dist/ on :5210
+npm run build     # static files in dist/, built for GitHub Pages under /hinge/
+npm run preview   # serve dist/ at http://localhost:5210/hinge/ (same paths as Pages)
 ```
+
+### Deploying to GitHub Pages
+
+`vite.config.js` uses base `/hinge/` for `vite build` and `/` for the dev server. `.github/workflows/deploy.yml` builds on every push to `master` (or by hand with *Run workflow*) and publishes `dist/` with `actions/deploy-pages`. In the repository settings, set **Pages → Source** to **GitHub Actions**. If the repository has a different name, change `base` to match.
 
 Requires Node 18+ and a WebGL2 browser. No network services are used at runtime.
 
@@ -124,7 +128,8 @@ src/world/world.js      two timelines: layers, two collisions, setTimeline(), sk
 src/world/level.js      greybox layout data (boxes, signs, dummies, checkpoints)
 src/render/pipeline.js  composer, bloom, grade shader + timeline uniforms   (BVS port)
 src/render/warmup.js    compile + draw-everything warm-up, all layers       (BVS port)
-src/render/viewmodel.js rifle + hands + Hinge cuff, sway/bob/kick/reload    (BVS port)
+src/render/viewmodel.js rifle + arms + Hinge cuff, sway/bob/kick/reload     (BVS port)
+src/render/arms.js      procedural human pilot arms: gloved hands, sleeves
 src/render/fx.js        pooled particles, tracers, decals, casings          (BVS port, slimmed)
 src/render/builder.js   merged-geometry builder                             (BVS copy)
 src/render/textures.js  canvas textures: grid, signage (legible/scrambled), decals
@@ -148,7 +153,7 @@ The files were copied into this repo and then adapted. The BVS repo itself wasn'
 | `src/world/collision.js` | same | per-instance bounds, optional ground, `tl` and `id` on boxes, `overlaps()` |
 | `src/render/pipeline.js` | same | grade uniforms `timeline`, `shiftFlash`, `caBoost`, `threads`; adaptive quality ladder removed |
 | `src/render/warmup.js` | same | warms all layers; stand-ins removed |
-| `src/render/viewmodel.js` | same | placeholder materials; Hinge cuff, `hingeKick`, `denyJolt`; overcharge aura removed |
+| `src/render/viewmodel.js` | same | placeholder materials; new human pilot arms (`src/render/arms.js`); Hinge cuff, `hingeKick`, `denyJolt`; overcharge aura removed |
 | `src/render/fx.js` | same | kept particles, tracers, decals (per-layer), sparks, dust and casings |
 | `src/render/builder.js` | same | unchanged |
 | `src/core/audio.js` | same | gun, foley and hit recipes kept; shift, deny and ambience beds added |
@@ -160,7 +165,7 @@ The files were copied into this repo and then adapted. The BVS repo itself wasn'
 ## Verification (what was run)
 
 - `npm install && npm run build` succeed.
-- `npm run preview` serves `dist/` (curl returns HTTP 200).
+- `npm run preview` serves `dist/` at `/hinge/` (curl returns HTTP 200).
 - Headless Chrome (SwiftShader) with puppeteer-core, run from a tools folder outside the repo. It:
   - takes screenshots in THEN and NOW;
   - checks for **no console errors**;
