@@ -13,14 +13,15 @@ import { RELOAD } from '../entities/player.js';
  * hand dips for a fresh mag, charging-handle snap) with the falling spent mag, the arms that
  * always leave by the bottom edge, and muzzleWorld().
  *
- * Arms: skinned glTF arms v3 (src/render/rigArms.js; tactical glove + flight-suit sleeve built on
- * the CC0 Quaternius skeleton) are loaded by loadArms() and driven every frame by driveRig().
- * RIG_POSE holds the hip placement, viewmodel FOV, both grips and the reload key poses; the
- * support hand blends between key poses (reach, pull, fetch, insert, seat, charge) during a
- * reload and carries the fresh mag rigidly. Every motion above (sway, bob, recoil, ADS, sprint,
- * dip, slide, Hinge kick) applies to them. The viewmodel scene has its own timeline-aware light
- * rig (LOOK: THEN warm gold key, NOW cold teal key + rim). If the model fails to load, the
- * procedural arms below stay visible.
+ * Arms: the stock Quaternius CC0 arms (src/render/rigArms.js) are loaded by loadArms() and
+ * driven every frame by driveRig(). Skin tone on the hands, a plain sleeve above the wrist,
+ * both arms at the same scale, wrist bend clamped so the forearm stays continuous with the
+ * hand. RIG_POSE holds the hip placement, viewmodel FOV, both grips and the reload key poses;
+ * the support hand blends between key poses (reach, pull, fetch, insert, seat, charge) during
+ * a reload and carries the fresh mag rigidly. Every motion above (sway, bob, recoil, ADS,
+ * sprint, dip, slide, Hinge kick) applies to them. The viewmodel scene has its own
+ * timeline-aware light rig (LOOK: THEN warm gold key, NOW cold teal key + rim). If the model
+ * fails to load, the procedural arms below stay visible.
  *
  * HINGE changes: placeholder gun materials, no overcharge aura, and human pilot arms
  * (src/render/arms.js: tactical gloves with knuckle padding and seams, olive flight-suit
@@ -83,16 +84,16 @@ const OPEN = { index: [[0.15, 0.1], [0.1], [0.05]], middle: [[0.15], [0.1], [0.0
 export const RIG_POSE = {
   hingeRoll: Math.PI,
   // hip placement: low right, canted in, muzzle on the crosshair; the stock is folded along the
-  // right side so nothing slabs across the frame. armScale: [support, trigger] draw scale.
-  hip: [0.2, -0.06, -0.52], hipRot: [0.15, 0.3, 0.3], fov: 62, armScale: [1.1, 0.92],
-  // grips settled by a fingertip contact solve against the rifle (tips on the surface, joints
-  // >= 8.5 mm clear, palm 2.4-4 cm off, index tip on the trigger blade), then smoothed by hand
+  // right side so nothing slabs across the frame. armScale: both arms, one scale.
+  hip: [0.2, -0.06, -0.52], hipRot: [0.15, 0.3, 0.3], fov: 62, armScale: [1, 1],
+  // trigger grip keeps the fingertip solve (index near the trigger blade). Support fingers
+  // curl onto the handguard. Wrist bend is clamped in rigArms so the forearm stays straight.
   support: {
     // palm-up cup under the handguard near the receiver: fingers wrap the far side, thumb along
     // the near side, so the handguard and the knuckles both read
     wrist: [-0.055, -0.077, -0.15], fingers: [0.3, 0.181, -1], palm: [0.15, 0.88, 0.203], shoulder: [-0.24, -0.42, 0.05], elbow: [-0.3, -0.75, 0.6],
     pose: {
-      index: [[1.15, 0.07], [0.6, 0], [0.2, 0]], middle: [[0.45, -0.05], [0.6, 0], [0.3, 0]], ring: [[0.5, -0.1], [0.75, 0], [0.6, 0]],
+      index: [[0.55, 0.12], [0.4, 0], [0.2, 0]], middle: [[0.9, -0.02], [0.85, 0], [0.45, 0]], ring: [[1.0, -0.08], [0.95, 0], [0.55, 0]],
       pinky: [[0.8, 0], [0.9, 0], [0.45, 0]], thumb: [[-0.02, -0.213], [-0.083, -0.141], [0.006, 0]],
     },
   },
