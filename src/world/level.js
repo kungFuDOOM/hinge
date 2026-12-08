@@ -1,5 +1,5 @@
 /*
- * HINGE test court (greybox). Coordinates in metres; -z is "forward" from the start.
+ * SECOND HAND test court (greybox). Coordinates in metres; -z is "forward" from the start.
  * Each box: [timeline, kind, cx, cz, w (x), d (z), h, baseY]
  *   timeline: 'both' | 'then' | 'now'
  *
@@ -79,7 +79,7 @@ export const LEVEL = [
 
 /** [lines, x, y, z, rotationY, width] */
 export const SIGNS = [
-  [['HINGE TEST COURT', 'Q · MOUSE4 · LB  =  SHIFT'], -13.98, 2.4, 33, Math.PI / 2],
+  [['SECOND HAND TEST COURT', 'Q · MOUSE4 · LB  =  SHIFT'], -13.98, 2.4, 33, Math.PI / 2],
   [['SEALED IN THEN', 'OPEN IN NOW'], -3.6, 2.2, 0.31, 0],
   [['DENIAL TEST', 'STAND ON THE STRIPES IN NOW', 'THEN SHIFT'], 13.98, 2.2, 18, -Math.PI / 2],
   [['CLEARANCE PILLARS', 'SHIFT INSIDE ONE FROM NOW'], 13.98, 2.2, 31, -Math.PI / 2],

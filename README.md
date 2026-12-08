@@ -1,6 +1,8 @@
-# HINGE: feel prototype (F0–F2)
+# SECOND HAND: feel prototype (F0–F2)
 
-HINGE is the first playable prototype of a Three.js FPS built around one verb: **the shift**. You press one button and blink instantly between two timelines of the same space, **THEN** (gold, warm, clear) and **NOW** (verdigris, cold, ash fog).
+SECOND HAND is the first playable prototype of a Three.js FPS built around one verb: **the shift**. You press one button and blink instantly between two timelines of the same space, **THEN** (gold, warm, clear) and **NOW** (verdigris, cold, ash fog).
+
+The game was called HINGE during early prototyping. The repository, its Pages URL (`/hinge/`) and a few internal identifiers (`window.__hinge`, the `hinge-*` settings keys, the left-wrist **Hinge** cuff that performs the shift) keep that name; everything on screen says SECOND HAND.
 
 The focus is **game feel, not graphics**. Everything is greybox: boxes, flat grid textures, fog. The movement, look, gun and audio feel come from a port of the *Bitcoin vs The Singularity* (BVS) feel stack. The shift is new and follows the "shift contract" in `timeshift-fps-campaign.md` §4 (milestones F0, F1 and F2 in §12.1).
 
@@ -138,7 +140,9 @@ src/render/builder.js   merged-geometry builder                             (BVS
 src/render/textures.js  canvas textures: grid, signage (legible/scrambled), decals
 src/ui/hud.js           crosshair, hitmarkers, damage numbers, ammo, + pip/lockout ring (BVS port)
 src/ui/debug.js         FPS / frame / CPU, timeline, counts, input→swap frames, spam test
-src/ui/style.css        HUD + hitmarker CSS (BVS port) + HINGE screens
+src/ui/style.css        HUD + hitmarker CSS (BVS port) + SECOND HAND screens and wordmark
+src/ui/title.js         title wordmark motion: dial second hand, seconds scale, intro
+src/ui/fonts/           Barlow Semi Condensed subsets for the wordmark (OFL, see OFL.txt)
 ```
 
 ## What was ported from BVS (`/workspace/bitcoin-singularity`, read-only)
@@ -150,9 +154,9 @@ The files were copied into this repo and then adapted. The BVS repo itself wasn'
 | `src/core/utils.js` | same | dropped the `seeded` re-export |
 | `src/core/input.js` | same | touch removed; `shift` (Q / Mouse4 / LB) added; Ctrl added as a crouch key |
 | `src/core/gamepad.js` | same | unchanged |
-| `src/core/settings.js` | same | HINGE keys; graphics tier removed; flash-strength setting added |
+| `src/core/settings.js` | same | `hinge-*` storage keys; graphics tier removed; flash-strength setting added |
 | `src/entities/actor.js` | same | navigation removed; reads the active collision pointer |
-| `src/entities/player.js` | same | HINGE tuning (§13.2: 5.4/8.8 m/s, air accel 4, jump 6.0, 0.1 s coyote time, 0.7 s slide 11.5→4.5, fall-speed FOV); shift FOV spring and pitch bump added; overcharge, revive and regen removed |
+| `src/entities/player.js` | same | SECOND HAND tuning (§13.2: 5.4/8.8 m/s, air accel 4, jump 6.0, 0.1 s coyote time, 0.7 s slide 11.5→4.5, fall-speed FOV); shift FOV spring and pitch bump added; overcharge, revive and regen removed |
 | `src/world/collision.js` | same | per-instance bounds, optional ground, `tl` and `id` on boxes, `overlaps()` |
 | `src/render/pipeline.js` | same | grade uniforms `timeline`, `shiftFlash`, `caBoost`, `threads`; adaptive quality ladder removed |
 | `src/render/warmup.js` | same | warms all layers; stand-ins removed |
@@ -219,4 +223,6 @@ The files were copied into this repo and then adapted. The BVS repo itself wasn'
   released with this repo; no third-party asset is used. PBR materials and the procedural
   detail normals (cerakote orange peel, brushed steel, polymer grain, grip stipple) are made in
   `src/render/rifle.js`.
-
+- **Wordmark typeface**: *Barlow Semi Condensed* (Medium, SemiBold) by Jeremy Tribby,
+  © 2017 The Barlow Project Authors (<https://github.com/jpt/barlow>), licensed under the
+  **SIL Open Font License 1.1**. Subsetted WOFF files and the license text are in `src/ui/fonts/`.

@@ -1,5 +1,6 @@
 {
-  "name": "hinge",
+  "name": "second-hand",
+  "description": "SECOND HAND: a Three.js first-person shooter feel prototype built around one verb, the shift between two timelines of the same space.",
   "private": true,
   "version": "0.1.0",
   "type": "module",

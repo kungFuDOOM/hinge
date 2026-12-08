@@ -3,7 +3,8 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>HINGE — feel prototype</title>
+  <title>SECOND HAND — feel prototype</title>
+  <meta name="description" content="SECOND HAND: a first-person shooter feel prototype built around one verb, the shift between two timelines of the same space." />
   <link rel="icon" href="data:," />
 </head>
 <body>
@@ -27,7 +28,17 @@
 
   <div id="title" class="screen hidden">
     <div class="panel">
-      <h1>HINGE</h1>
+      <h1 class="logo" aria-label="Second Hand">
+        <span class="word" aria-hidden="true"><span class="l">S</span><span class="l">E</span><span class="l">C</span><svg class="dial l" viewBox="-50 -50 100 100">
+            <defs>
+              <linearGradient id="dial-metal" x1="0" y1="-1" x2="0" y2="1" gradientUnits="objectBoundingBox"><stop offset="0" stop-color="#f6f1e8" /><stop offset="1" stop-color="#bdb3a3" /></linearGradient>
+            </defs>
+            <circle class="ring" r="43.5" />
+            <g class="ticks"></g>
+            <g class="hand"><line class="tail" x1="0" y1="0" x2="0" y2="11" /><line class="tip" x1="0" y1="0" x2="0" y2="-34" /><circle class="cap" r="3.6" /></g>
+          </svg><span class="l">N</span><span class="l">D</span><span class="sp"></span><span class="l">H</span><span class="l">A</span><span class="l">N</span><span class="l">D</span></span>
+      </h1>
+      <div class="scale" aria-hidden="true"></div>
       <div class="tag">FEEL PROTOTYPE · F0 – F2</div>
       <dl class="controls">
         <dt>W A S D</dt><dd>Move</dd>
@@ -45,10 +56,12 @@
       <div class="legend">Gamepad: sticks move/look · A jump · B crouch/slide · X reload · RT fire · LT aim · L3 sprint · LB shift · Menu pause</div>
       <div class="go">CLICK TO BEGIN</div>
     </div>
+    <div class="credits">SECOND HAND · ARMS: QUATERNIUS (CC0) · TYPE: BARLOW (OFL)</div>
   </div>
 
   <div id="pause" class="screen hidden">
     <div class="panel">
+      <div class="kicker">SECOND HAND</div>
       <h2>PAUSED</h2>
       <div class="opts" id="opts">
         <label for="sens">SENSITIVITY</label><input id="sens" type="range" min="0.2" max="3" step="0.05" /><span id="sens-value"></span>

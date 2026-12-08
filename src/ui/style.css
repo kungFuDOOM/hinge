@@ -1,4 +1,6 @@
 /* Adapted from BVS src/ui/style.css: crosshair, three-tier hitmarker, damage numbers, reload prompt. */
+@font-face { font-family: "Second Hand Sans"; font-weight: 500; font-display: swap; src: url("./fonts/BarlowSemiCondensed-Medium.subset.woff") format("woff"); }
+@font-face { font-family: "Second Hand Sans"; font-weight: 600; font-display: swap; src: url("./fonts/BarlowSemiCondensed-SemiBold.subset.woff") format("woff"); }
 :root { --gold: #f2c14e; --teal: #4fd6c4; --red: #ff3b28; --ink: rgba(10, 8, 7, .62); --tl: var(--gold); }
 * { margin: 0; padding: 0; box-sizing: border-box; }
 html, body { width: 100%; height: 100%; overflow: hidden; background: #0b0a09; color: #f2ece2; user-select: none; -webkit-user-select: none;
@@ -78,9 +80,48 @@ html, body { width: 100%; height: 100%; overflow: hidden; background: #0b0a09; c
 
 .screen { position: fixed; inset: 0; display: grid; place-items: center; z-index: 20; background: radial-gradient(ellipse at 50% 40%, rgba(40, 30, 18, .78), rgba(5, 6, 7, .94)); cursor: pointer; }
 .screen .panel { text-align: center; max-width: 760px; padding: 24px; }
-.screen h1 { font-size: clamp(64px, 12vw, 148px); font-weight: 900; letter-spacing: .32em; margin-right: -.32em; line-height: 1;
-  background: linear-gradient(90deg, var(--gold) 0 50%, var(--teal) 50% 100%); -webkit-background-clip: text; background-clip: text; color: transparent; }
-.screen .tag { margin-top: 10px; font-size: 15px; letter-spacing: .42em; opacity: .75; }
+/* SECOND HAND wordmark: Barlow Semi Condensed (OFL, bundled subset); the O is a watch dial whose
+   second hand ticks with the real clock; the scale under it lights the current second (gold for
+   the first half-minute, teal for the second: THEN and NOW). */
+#title .panel { max-width: 1040px; }
+.logo { --fs: clamp(46px, 8.6vw, 116px); font: 500 var(--fs)/1 "Second Hand Sans", "Barlow Semi Condensed", "Arial Narrow", sans-serif;
+  letter-spacing: .16em; margin-right: -.16em; white-space: nowrap; filter: drop-shadow(0 2px 14px rgba(0, 0, 0, .55)); }
+.logo .word { display: inline-block; }
+.logo .l { display: inline-block; background: linear-gradient(180deg, #f7f2ea 8%, #c4baab 92%); -webkit-background-clip: text; background-clip: text; color: transparent; }
+.logo .sp { display: inline-block; width: .34em; }
+.logo .dial { width: .717em; height: .717em; vertical-align: -.009em; margin: 0 .05em; overflow: visible; background: none; }
+.dial .ring { fill: none; stroke: url(#dial-metal); stroke-width: 11.5; }
+.dial .ticks line { stroke: #d9d0c2; stroke-width: 2.2; stroke-linecap: round; opacity: .55; }
+.dial .ticks line.q { stroke-width: 3; opacity: .9; }
+.dial .hand { transform: rotate(var(--a, 0deg)); transition: transform .26s cubic-bezier(.3, 1.9, .55, 1); }
+.dial .hand.spin { transition: transform 1.5s cubic-bezier(.65, 0, .25, 1); }
+.dial .tip { stroke: var(--gold); stroke-width: 2.6; stroke-linecap: round; }
+.dial .tail { stroke: var(--teal); stroke-width: 4.2; stroke-linecap: round; }
+.dial .cap { fill: #0e0d0c; stroke: var(--gold); stroke-width: 2; }
+
+.scale { position: relative; display: flex; justify-content: space-between; align-items: flex-start; height: 12px; margin: 26px auto 0;
+  width: min(86vw, 640px); border-top: 1px solid rgba(242, 236, 226, .22); }
+.scale i { width: 1px; height: 5px; background: rgba(242, 236, 226, .32); transition: background .9s, height .9s, box-shadow .9s; }
+.scale i.five { height: 9px; background: rgba(242, 236, 226, .55); }
+.scale i.on { height: 12px; transition: none; background: var(--gold); box-shadow: 0 0 6px var(--gold); }
+.scale i.on.now { background: var(--teal); box-shadow: 0 0 6px var(--teal); }
+.credits { position: absolute; left: 0; right: 0; bottom: 18px; text-align: center; font-size: 11px; letter-spacing: .3em; opacity: .38; }
+.kicker { font-size: 13px; letter-spacing: .5em; margin-right: -.5em; opacity: .55; margin-bottom: 10px; }
+
+/* intro: letters settle in from a wider, softer track; the scale draws out from the centre */
+#title.intro .l { animation: settle 1.5s cubic-bezier(.16, 1, .3, 1) both; animation-delay: calc(var(--i) * 45ms); }
+#title.intro .scale { animation: draw 1.1s cubic-bezier(.65, 0, .25, 1) .35s both; }
+#title.intro .tag { animation: rise .9s ease-out .8s both; }
+#title.intro .controls, #title.intro .legend, #title.intro .go, #title.intro .credits { animation: rise .9s ease-out 1.05s both; }
+#title.intro .go { animation: rise .9s ease-out 1.05s both, blink 1.4s steps(2, jump-none) 2s infinite; }
+@keyframes settle { from { opacity: 0; transform: translateX(calc((var(--i) - 5.5) * .05em)) translateY(.06em); filter: blur(6px); } }
+@keyframes draw { from { transform: scaleX(0); opacity: 0; } }
+@keyframes rise { from { opacity: 0; transform: translateY(8px); } }
+@media (prefers-reduced-motion: reduce) {
+  #title.intro * { animation: none !important; }
+  .dial .hand, .dial .hand.spin { transition: none; }
+}
+.screen .tag { margin-top: 14px; font: 500 14px "Second Hand Sans", "Barlow Semi Condensed", sans-serif; letter-spacing: .5em; margin-right: -.5em; opacity: .62; }
 .screen h2 { font-size: 46px; letter-spacing: .4em; font-weight: 900; }
 .controls { margin: 28px auto 0; display: grid; grid-template-columns: auto auto; gap: 5px 26px; text-align: left; font-size: 16px; width: max-content; }
 .controls dt { font-weight: 900; letter-spacing: .12em; color: #fff; text-align: right; }

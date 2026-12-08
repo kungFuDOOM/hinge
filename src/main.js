@@ -13,6 +13,7 @@ import { clamp } from './core/utils.js';
 import { Audio } from './core/audio.js';
 import { HUD } from './ui/hud.js';
 import { Debug } from './ui/debug.js';
+import { TitleFx } from './ui/title.js';
 import { Game } from './game/game.js';
 
 /*
@@ -63,8 +64,10 @@ async function boot() {
   pipeline.resize();
 
   let state = 'title', hadLock = false;
+  const titleFx = new TitleFx($('title'));
   const show = () => {
     $('title').classList.toggle('hidden', state !== 'title');
+    titleFx.show(state === 'title');
     $('pause').classList.toggle('hidden', state !== 'paused');
     $('hud').classList.toggle('hidden', state === 'title');
     debug.el.classList.toggle('hidden', state === 'title' || !debug.show);
