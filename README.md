@@ -129,9 +129,10 @@ src/world/level.js      greybox layout data (boxes, signs, dummies, checkpoints)
 src/render/pipeline.js  composer, bloom, grade shader + timeline uniforms   (BVS port)
 src/render/warmup.js    compile + draw-everything warm-up, all layers       (BVS port)
 src/render/viewmodel.js rifle + arms + Hinge cuff, sway/bob/kick/reload     (BVS port)
-src/render/rigArms.js   skinned first-person arms (public/models/pilot-arms.glb) driven from the viewmodel rig
+src/render/rigArms.js   skinned first-person arms v3 (glove + sleeve, PBR materials) driven from the viewmodel rig
 src/render/arms.js      procedural pilot arms: fallback if the arm model fails to load
-tools/cut-arms.py       cuts the two arms out of the Quaternius character into pilot-arms.glb
+tools/cut-arms.py       cuts the two arms out of the Quaternius character (base for the next step)
+tools/build-arms-v3.py  Blender (bpy) build of the glove/sleeve arms + AO bake into public/models/
 src/render/fx.js        pooled particles, tracers, decals, casings          (BVS port, slimmed)
 src/render/builder.js   merged-geometry builder                             (BVS copy)
 src/render/textures.js  canvas textures: grid, signage (legible/scrambled), decals
@@ -194,16 +195,23 @@ The files were copied into this repo and then adapted. The BVS repo itself wasn'
 
 ## Credits / Third-party assets
 
-- **First-person arms** (`public/models/pilot-arms.glb`): cut from the *Universal Base Characters*
-  pack by **Quaternius** (`Superhero_Male_FullBody.gltf`, Standard/free version).
+- **First-person arms** (`public/models/pilot-arms.glb`, `pilot-arms-ao.jpg`,
+  `pilot-arms-normal.jpg`): built on the *Universal Base Characters* pack by **Quaternius**
+  (`Superhero_Male_FullBody.gltf`, Standard/free version).
   - Source: <https://quaternius.com/packs/universalbasecharacters.html>
     (download: <https://quaternius.itch.io/universal-base-characters>)
   - License: **CC0 1.0 Universal** (public domain dedication),
     <https://creativecommons.org/publicdomain/zero/1.0/>. The license is stated on the pack page
     and in the pack's `License_Standard.txt`. Attribution isn't required but is given here.
-  - Changes: `tools/cut-arms.py` keeps only the triangles of the two arms (upper arm to
-    fingertips), moves clavicle/spine skin weights onto the upper arms, keeps the original 65-joint
-    skeleton (three bones per finger), and embeds the normal map downscaled to 1024 px. The skin
-    albedo isn't used. The glove, gauntlet strap and sleeve are shaded in code
+  - What is used: the 65-joint skeleton (three bones per finger), the arm/hand mesh as the base
+    surface, its skin weights, and its sculpted normal map (knuckles, tendons, nails).
+  - Changes: `tools/cut-arms.py` cuts the two arms out of the character. `tools/build-arms-v3.py`
+    (Blender as a Python module, `pip install bpy`) then rebuilds them into the HINGE pilot arms:
+    welded and subdivided (Catmull-Clark x2) hands with the forearm slimmed, a tactical glove
+    with half-finger thumb and index and a hem down to bare fingertips, a moulded knuckle guard
+    and finger pads, a webbing wrist strap with a velcro tab, and a new flight-suit sleeve (a
+    fitted tube with compression folds, sag, a rolled cuff and an inward hem). It also bakes an
+    ambient-occlusion atlas on a second UV set. These new parts are original work, released with
+    this repo. Materials and the procedural twill/webbing detail normals are made in code
     (`src/render/rigArms.js`). The glTF is uncompressed (no Draco/meshopt), so it needs no decoder.
 

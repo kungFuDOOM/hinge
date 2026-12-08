@@ -1,6 +1,7 @@
 # Cut the two arms (upperarm..fingertips) out of Quaternius' Universal Base Characters
 # Superhero_Male_FullBody.gltf (CC0) into a single small GLB with the full skeleton kept.
-# Usage: python3 -I tools/cut-arms.py "<pack>/Base Characters/Godot - UE" public/models/pilot-arms.glb
+# Usage: python3 -I tools/cut-arms.py "<pack>/Base Characters/Godot - UE" base-arms.glb
+# (base-arms.glb is the input of tools/build-arms-v3.py, which writes public/models/pilot-arms*.)
 import json, sys, os, io, struct, numpy as np
 from PIL import Image
 d, out = sys.argv[1], sys.argv[2]
