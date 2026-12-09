@@ -41,6 +41,7 @@ async function boot() {
   const world = new World(scene);
   const fx = new FX(scene);
   const viewmodel = new Viewmodel(envMap, fx.glowTex);
+  viewmodel.bindWorld(world, camera);
   pipeline.setup(scene, camera, viewmodel.scene, viewmodel.camera);
   await Promise.all([viewmodel.loadRifle(`${import.meta.env.BASE_URL}models/`), viewmodel.loadArms(`${import.meta.env.BASE_URL}models/`)]);
   const audio = new Audio();

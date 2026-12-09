@@ -1,12 +1,16 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { loopSubdivide } from './subdivide.js';
+import { gloveMaterial } from './gloveMaterial.js';
 
 /*
  * Skinned first-person arms (public/models/pilot-arms.glb): the two arms cut from the
- * Quaternius Universal Base Characters pack (CC0, see README). Stock mesh and skeleton,
- * no resculpt. One material: a basic skin tone on the hands and a plain sleeve up the arm,
- * blended a few centimetres above the wrist so the wrist stays bare skin. The model's own
- * sculpted normal map is kept on the skin and faded out on the sleeve.
+ * Quaternius Universal Base Characters pack (CC0, see README). Stock mesh and skeleton, no
+ * resculpt. v7: the mesh gets one level of Loop subdivision at load (subdivide.js) for round
+ * fingers and a clean silhouette, and one procedural material (gloveMaterial.js): a tactical
+ * glove with suede palm, rubber knuckle guard and a strapped gauntlet, under a twill field-shirt
+ * sleeve whose hem sits SLEEVE_AT up the forearm. Region masks are painted from the bind pose
+ * (paintMasks). The arms cast and receive the viewmodel's sun shadow.
  *
  * Nothing is keyframed. Every frame the bones are driven from the Viewmodel rig:
  *   hand bone     <- the hand frame (wrist, fingers, palm)
@@ -16,14 +20,14 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
  * Both arms are drawn at the same scale.
  */
 const _m = new THREE.Matrix4(), _m2 = new THREE.Matrix4(), _q = new THREE.Quaternion(), _q2 = new THREE.Quaternion();
-const _v = new THREE.Vector3(), _v2 = new THREE.Vector3(), _s = new THREE.Vector3();
+const _v = new THREE.Vector3(), _v2 = new THREE.Vector3(), _s = new THREE.Vector3(), _q2v = new THREE.Vector3();
 const _wrist = new THREE.Vector3(), _elbow = new THREE.Vector3(), _up = new THREE.Vector3(), _upPos = new THREE.Vector3();
 const _handQ = new THREE.Quaternion(), _lowerQ = new THREE.Quaternion(), _upperQ = new THREE.Quaternion();
 const Y = new THREE.Vector3(0, 1, 0);
 let _sc = 1;
 const DIGITS = ['index', 'middle', 'ring', 'pinky', 'thumb'];
-/** Sleeve starts this far up the forearm from the wrist, then blends over BLEND metres. */
-const SLEEVE_AT = 0.048, SLEEVE_BLEND = 0.022;
+/** Sleeve hem sits this far up the forearm from the wrist (the glove gauntlet runs under it). */
+const SLEEVE_AT = 0.062, SLEEVE_BLEND = 0.004;
 /** Max bend away from the bind-pose (straight) wrist. About 25 degrees. */
 const MAX_WRIST = 0.44;
 
@@ -69,40 +73,6 @@ export async function loadArmsAssets(baseUrl) {
   return { gltf };
 }
 
-/**
- * One standard material. aSleeve is 0 on skin and 1 on the sleeve (painted from the bind pose).
- * The stock normal map stays on the skin and drops out across the cuff.
- */
-function plainArmMaterial(normalMap) {
-  const u = {
-    uSkin: { value: new THREE.Color(0xc48a6a) },
-    uSleeve: { value: new THREE.Color(0x3a4250) },
-  };
-  const m = new THREE.MeshStandardMaterial({
-    color: 0xffffff, roughness: 0.7, metalness: 0, fog: false,
-    normalMap: normalMap || null,
-    normalScale: normalMap ? new THREE.Vector2(0.55, 0.55) : undefined,
-  });
-  m.userData.u = u;
-  m.onBeforeCompile = (sh) => {
-    Object.assign(sh.uniforms, u);
-    sh.vertexShader = sh.vertexShader
-      .replace('#include <common>', '#include <common>\nattribute float aSleeve;\nvarying float vSleeve;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvSleeve = aSleeve;');
-    sh.fragmentShader = sh.fragmentShader
-      .replace('#include <common>', '#include <common>\nuniform vec3 uSkin; uniform vec3 uSleeve; varying float vSleeve;')
-      .replace('#include <color_fragment>', `#include <color_fragment>
-diffuseColor.rgb *= mix(uSkin, uSleeve, vSleeve);`)
-      .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
-roughnessFactor = mix(0.62, 0.94, vSleeve);`)
-      .replace('#include <normal_fragment_maps>', `vec3 geoN = normalize(normal);
-#include <normal_fragment_maps>
-normal = normalize(mix(normal, geoN, vSleeve));`);
-  };
-  m.customProgramCacheKey = () => 'hinge-arms-v6-plain';
-  return m;
-}
-
 export class RigArms {
   constructor(assets) {
     const { gltf } = assets;
@@ -113,6 +83,11 @@ export class RigArms {
     this.root.traverse((o) => { if (o.isSkinnedMesh && !mesh) mesh = o; });
     if (!mesh) throw new Error('pilot-arms: no skinned mesh');
     this.mesh = mesh;
+    // v7: one level of Loop subdivision (4.6k -> 18k triangles) for round fingers and a clean silhouette
+    const coarse = mesh.geometry;
+    mesh.geometry = loopSubdivide(coarse);
+    mesh.geometry.computeBoundingSphere();
+    coarse.dispose();
     const skel = mesh.skeleton;
     const bone = (n) => {
       const b = skel.getBoneByName(n);
@@ -133,6 +108,10 @@ export class RigArms {
       const fingers = knuckle.clone().sub(hp).normalize();
       const palm = new THREE.Vector3().crossVectors(fingers, across).normalize().multiplyScalar(s === 'l' ? 1 : -1);
       side.wristModel = hp.clone();
+      side.frameInv = frame(hp.toArray(), fingers.toArray(), palm.toArray(), new THREE.Matrix4()).invert();
+      const thumbIn = new THREE.Vector3().setFromMatrixPosition(bind(bone(`thumb_01_${s}`))).applyMatrix4(side.frameInv);
+      side.flipX = thumbIn.x < 0 ? -1 : 1; // hand-frame x mirrored so the thumb side is +x on both arms
+      side.knuckles = ['index', 'middle', 'ring', 'pinky'].map((d) => new THREE.Vector3().setFromMatrixPosition(bind(bone(`${d}_01_${s}`))).applyMatrix4(side.frameInv));
       side.fingersModel = fingers.clone();
       side.handInFrame = frame(hp.toArray(), fingers.toArray(), palm.toArray(), new THREE.Matrix4()).invert().multiply(HB);
       side.lowerLen = new THREE.Vector3().setFromMatrixPosition(LB).distanceTo(hp);
@@ -153,29 +132,86 @@ export class RigArms {
       }
       this.sides[s] = side;
     }
-    this.paintSleeve();
+    this.paintMasks();
     const nrm = mesh.material?.normalMap || null;
     if (nrm) nrm.colorSpace = THREE.NoColorSpace;
     const prev = mesh.material;
-    mesh.material = plainArmMaterial(nrm);
+    mesh.material = gloveMaterial(nrm);
+    const U = mesh.material.userData.u, kn = this.sides.l.knuckles;
+    U.uSleeveAt.value = SLEEVE_AT;
+    U.uKnuckle.value = kn.reduce((a, v) => a + v.y, 0) / kn.length;
+    U.uHandW.value = Math.max(...kn.map((v) => Math.abs(v.x * this.sides.l.flipX - 0.004))) + 0.008;
     if (prev && prev !== mesh.material) { prev.normalMap = null; prev.dispose(); }
     mesh.frustumCulled = false;
-    mesh.castShadow = mesh.receiveShadow = false;
+    mesh.castShadow = mesh.receiveShadow = true;
   }
 
-  /** Bind-pose sleeve mask: 0 at the hand and wrist, 1 up the forearm. Positions are not moved. */
-  paintSleeve() {
+  /**
+   * Bind-pose masks for the glove material (positions are not moved):
+   *   aSleeve 0 on the glove, 1 on the sleeve; aHand hand-frame position (thumb side +x);
+   *   aMask   (bone-axis height the palm/back seam runs through, fingertip-bone weight, proximal-phalanx weight).
+   */
+  paintMasks() {
     const geo = this.mesh.geometry, pos = geo.attributes.position;
-    const toModel = new THREE.Matrix4().copy(this.root.matrixWorld).invert().multiply(this.mesh.matrixWorld);
-    const sleeve = new Float32Array(pos.count);
+    const SI = geo.attributes.skinIndex, SW = geo.attributes.skinWeight, bones = this.mesh.skeleton.bones;
+    const tipBone = bones.map((b) => /(_03|_04_leaf)_[lr]$/.test(b.name));
+    const proxBone = bones.map((b) => /^(index|middle|ring|pinky)_01_[lr]$/.test(b.name));
+    const thumbBone = bones.map((b) => /^thumb_0[2-4]/.test(b.name));
+    const rootInv = new THREE.Matrix4().copy(this.root.matrixWorld).invert();
+    const toModel = rootInv.clone().multiply(this.mesh.matrixWorld);
+    for (const sd of Object.values(this.sides)) {
+      sd.thumbAxis = ['thumb_01', 'thumb_02', 'thumb_03', 'thumb_04_leaf'].map((nm) => {
+        const b = this.mesh.skeleton.getBoneByName(`${nm}_${sd.s}`);
+        const v = new THREE.Vector3().setFromMatrixPosition(_m.multiplyMatrices(rootInv, b.matrixWorld)).applyMatrix4(sd.frameInv);
+        v.x *= sd.flipX;
+        return v;
+      });
+    }
+    // each bone's bind-pose axis height (hand-frame z): the palm/back split runs through it
+    const boneZ = bones.map((b) => {
+      const sd = b.name.endsWith('_r') ? this.sides.r : this.sides.l;
+      if (/^(hand|lowerarm|upperarm)_/.test(b.name)) return -0.006;
+      return _v.setFromMatrixPosition(_m.multiplyMatrices(rootInv, b.matrixWorld)).applyMatrix4(sd.frameInv).z;
+    });
+    const n = pos.count, thumbW = new Float32Array(n), sleeve = new Float32Array(n), hand = new Float32Array(n * 3), mask = new Float32Array(n * 3);
     const ss = THREE.MathUtils.smoothstep;
-    for (let i = 0; i < pos.count; i++) {
+    for (let i = 0; i < n; i++) {
       _v.fromBufferAttribute(pos, i).applyMatrix4(toModel);
       const sd = _v.x >= 0 ? this.sides.l : this.sides.r;
       const along = -_s.copy(_v).sub(sd.wristModel).dot(sd.fingersModel);
       sleeve[i] = ss(along, SLEEVE_AT, SLEEVE_AT + SLEEVE_BLEND);
+      _v.applyMatrix4(sd.frameInv);
+      hand[i * 3] = _v.x * sd.flipX; hand[i * 3 + 1] = _v.y; hand[i * 3 + 2] = _v.z;
+      let tip = 0, prox = 0, zc = 0;
+      thumbW[i] = 0;
+      for (let c = 0; c < 4; c++) {
+        const b = SI.getComponent(i, c), w = SW.getComponent(i, c);
+        if (thumbBone[b]) thumbW[i] += w;
+        if (tipBone[b]) tip += w;
+        if (proxBone[b]) prox += w;
+        zc += w * boneZ[b];
+      }
+      // signed distance to the palm/back seam (+ on the back): a plane through the bone axis,
+      // facing +z on the hand and fingers, and the thumb nail's way on the thumb
+      let d = hand[i * 3 + 2] - zc;
+      if (thumbW[i] > 0.5) {
+        const T = sd.thumbAxis;
+        _v.set(hand[i * 3], hand[i * 3 + 1], hand[i * 3 + 2]);
+        let best = 1e9;
+        for (let k = 0; k < T.length - 1; k++) {
+          const a = T[k], b = T[k + 1];
+          _v2.subVectors(b, a);
+          const t = THREE.MathUtils.clamp(_s.subVectors(_v, a).dot(_v2) / _v2.lengthSq(), 0, 1);
+          const p = _s.copy(a).addScaledVector(_v2, t), dist = p.distanceTo(_v);
+          if (dist < best) { best = dist; _v2.normalize(); const nd = _q2v.set(0.75, 0, 0.66); nd.addScaledVector(_v2, -nd.dot(_v2)).normalize(); d = _v.clone().sub(p).dot(nd); }
+        }
+        d = THREE.MathUtils.lerp(hand[i * 3 + 2] - zc, d, ss(thumbW[i], 0.5, 0.8));
+      }
+      mask[i * 3] = d; mask[i * 3 + 1] = tip; mask[i * 3 + 2] = prox;
     }
     geo.setAttribute('aSleeve', new THREE.BufferAttribute(sleeve, 1));
+    geo.setAttribute('aHand', new THREE.BufferAttribute(hand, 3));
+    geo.setAttribute('aMask', new THREE.BufferAttribute(mask, 3));
   }
 
   /** Forearm cross-section `d` metres up from the wrist, in lowerarm bone space. */
@@ -190,10 +226,10 @@ export class RigArms {
       if (Math.abs(_v.y - (sd.lowerLen - d)) < 0.012) pts.push(_v.clone());
     }
     if (!pts.length) return { cx: 0, cz: 0, rx: 0.04, rz: 0.04 };
-    const c = pts.reduce((a, p) => a.add(p), new THREE.Vector3()).divideScalar(pts.length);
-    let rx = 0, rz = 0;
-    for (const p of pts) { rx = Math.max(rx, Math.abs(p.x - c.x)); rz = Math.max(rz, Math.abs(p.z - c.z)); }
-    return { cx: c.x, cz: c.z, rx, rz };
+    // bounding-box centre (the vertex mean leans toward the densely meshed side)
+    const lo = new THREE.Vector3(1e9, 0, 1e9), hi = new THREE.Vector3(-1e9, 0, -1e9);
+    for (const p of pts) { lo.x = Math.min(lo.x, p.x); lo.z = Math.min(lo.z, p.z); hi.x = Math.max(hi.x, p.x); hi.z = Math.max(hi.z, p.z); }
+    return { cx: (lo.x + hi.x) / 2, cz: (lo.z + hi.z) / 2, rx: (hi.x - lo.x) / 2, rz: (hi.z - lo.z) / 2 };
   }
 
   /**

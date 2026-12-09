@@ -132,7 +132,9 @@ src/render/pipeline.js  composer, bloom, grade shader + timeline uniforms   (BVS
 src/render/warmup.js    compile + draw-everything warm-up, all layers       (BVS port)
 src/render/viewmodel.js rifle + arms + Hinge cuff, sway/bob/kick/reload     (BVS port)
 src/render/rifle.js     detailed rifle loader + PBR materials (v4)
-src/render/rigArms.js   stock Quaternius arms (skin + plain sleeve) driven from the viewmodel rig
+src/render/rigArms.js   stock Quaternius arms (subdivided, glove + sleeve) driven from the viewmodel rig
+src/render/gloveMaterial.js procedural tactical glove + twill sleeve shader (masks from the bind pose)
+src/render/subdivide.js one-level Loop subdivision for the skinned arm mesh (load time)
 src/render/arms.js      procedural pilot arms: fallback if the arm model fails to load
 tools/cut-arms.py       cuts the two arms out of the Quaternius character into public/models/pilot-arms.glb
 src/render/fx.js        pooled particles, tracers, decals, casings          (BVS port, slimmed)
@@ -202,7 +204,7 @@ The files were copied into this repo and then adapted. The BVS repo itself wasn'
 - **First-person arms** (`public/models/pilot-arms.glb`): the arms cut from the
   *Universal Base Characters* pack by **Quaternius** (`Superhero_Male_FullBody.gltf`,
   Standard/free version). The mesh, skin weights, skeleton and sculpted normal map are the
-  stock asset. Nothing from this pack was resculpted, and no texture was added.
+  stock asset. Nothing from this pack was resculpted, and no image texture was added.
   - Source: <https://quaternius.com/packs/universalbasecharacters.html>
     (download: <https://quaternius.itch.io/universal-base-characters>)
   - License: **CC0 1.0 Universal** (public domain dedication),
@@ -212,9 +214,13 @@ The files were copied into this repo and then adapted. The BVS repo itself wasn'
     bones per finger), the skin weights, and the sculpted normal map (knuckles, tendons, nails).
   - Changes: `tools/cut-arms.py` cuts the two arms out of the character. `src/render/rigArms.js`
     poses that skeleton on the carbine (support hand on the handguard, trigger hand on the
-    grip) and tints the stock mesh with a basic skin tone and a plain sleeve. The sleeve is a
-    colour blend a few centimetres above the wrist, not new geometry. The glTF is uncompressed
-    (no Draco/meshopt), so it needs no decoder.
+    grip). At load, `src/render/subdivide.js` applies one level of Loop subdivision to the
+    stock mesh (4.6k to 18k triangles, skin weights interpolated) for rounder fingers, and
+    `src/render/gloveMaterial.js` shades it as a tactical glove and a twill sleeve. That shader
+    is self-made and fully procedural: leather grain, suede, rubber knuckle guard, stitched
+    seams, hook-and-loop strap, twill weave and sleeve folds are computed in code. The stock
+    normal map is kept on the glove at low strength. The glTF is uncompressed (no
+    Draco/meshopt), so it needs no decoder.
 - **Viewmodel rifle** (`public/models/rifle.glb`, `rifle-ao.jpg`): the "Sexton" carbine, an
   original design (no real-world model, brand or logo), built procedurally by
   `tools/build-rifle-v4.py` (Blender as a Python module): extruded and intersected profiles,

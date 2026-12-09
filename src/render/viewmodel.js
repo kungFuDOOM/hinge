@@ -14,9 +14,14 @@ import { RELOAD } from '../entities/player.js';
  * always leave by the bottom edge, and muzzleWorld().
  *
  * Arms: the stock Quaternius CC0 arms (src/render/rigArms.js) are loaded by loadArms() and
- * driven every frame by driveRig(). Skin tone on the hands, a plain sleeve above the wrist,
- * both arms at the same scale, wrist bend clamped so the forearm stays continuous with the
- * hand. RIG_POSE holds the hip placement, viewmodel FOV, both grips and the reload key poses;
+ * driven every frame by driveRig(). v7: subdivided mesh in a procedural tactical glove and twill
+ * sleeve, both arms at the same scale, wrist bend clamped so the forearm stays continuous with
+ * the hand. The support hand wraps the handguard (every finger curled round it). Lighting
+ * matches the scene: updateLighting() turns the world sun into a view-space key that casts
+ * shadows across gun and hands and dims when the player stands in a wall's shadow; the sky
+ * light follows the world hemisphere. Motion: spring look sway with roll into the turn, eased
+ * figure-eight walk bob with roll, strafe lean, idle breathing, and spring recoil (back, up,
+ * random yaw / roll, a slight overshoot on return, tighter in ADS). RIG_POSE holds the hip placement, viewmodel FOV, both grips and the reload key poses;
  * the support hand blends between key poses (reach, pull, fetch, insert, seat, charge) during
  * a reload and carries the fresh mag rigidly. Every motion above (sway, bob, recoil, ADS,
  * sprint, dip, slide, Hinge kick) applies to them. The viewmodel scene has its own
@@ -52,8 +57,8 @@ const _mt = new THREE.Matrix4(), _ms = new THREE.Vector3(), _eul = new THREE.Eul
 
 /* Viewmodel light rig per timeline: key (upper left, front), fill (low right), rim (behind right). */
 export const LOOK = {
-  then: { sky: 0xe6d0a6, ground: 0x4e3622, hemi: 0.5, key: 0xffc885, keyI: 2.2, fill: 0x9c8a74, fillI: 0.45, rim: 0xffe0b0, rimI: 1.5, env: 0.45 },
-  now: { sky: 0x6c9799, ground: 0x182120, hemi: 0.45, key: 0xc4e8e4, keyI: 1.4, fill: 0x4f8186, fillI: 0.5, rim: 0x4fe0d0, rimI: 2.6, env: 0.4 },
+  then: { sky: 0xe6d0a6, ground: 0x4e3622, hemi: 0.5, key: 0xffc885, keyI: 2.2, fill: 0x9c8a74, fillI: 0.45, rim: 0xffe0b0, rimI: 1.0, env: 0.4 },
+  now: { sky: 0x6c9799, ground: 0x182120, hemi: 0.45, key: 0xc4e8e4, keyI: 1.4, fill: 0x4f8186, fillI: 0.5, rim: 0x4fe0d0, rimI: 1.5, env: 0.35 },
 };
 
 const DIG = ['index', 'middle', 'ring', 'pinky', 'thumb'];
@@ -85,16 +90,17 @@ export const RIG_POSE = {
   hingeRoll: Math.PI,
   // hip placement: low right, canted in, muzzle on the crosshair; the stock is folded along the
   // right side so nothing slabs across the frame. armScale: both arms, one scale.
-  hip: [0.2, -0.06, -0.52], hipRot: [0.15, 0.3, 0.3], fov: 62, armScale: [1, 1],
+  hip: [0.18, -0.098, -0.5], hipRot: [0.07, 0.15, 0.12], fov: 56, armScale: [1, 1],
   // trigger grip keeps the fingertip solve (index near the trigger blade). Support fingers
   // curl onto the handguard. Wrist bend is clamped in rigArms so the forearm stays straight.
   support: {
-    // palm-up cup under the handguard near the receiver: fingers wrap the far side, thumb along
-    // the near side, so the handguard and the knuckles both read
-    wrist: [-0.055, -0.077, -0.15], fingers: [0.3, 0.181, -1], palm: [0.15, 0.88, 0.203], shoulder: [-0.24, -0.42, 0.05], elbow: [-0.3, -0.75, 0.6],
+    // v7: palm under the handguard just ahead of the receiver, metacarpals crossing it at ~55
+    // degrees so the fingers wrap up the far side (every finger curled, index included) and the
+    // thumb runs along the near side; the forearm drops out of frame bottom-left
+    wrist: [-0.05, -0.074, -0.175], fingers: [0.82, 0.3, -0.5], palm: [-0.35, 0.93, 0], shoulder: [-0.24, -0.42, 0.05], elbow: [-0.7, -0.5, 0.5],
     pose: {
-      index: [[0.55, 0.12], [0.4, 0], [0.2, 0]], middle: [[0.9, -0.02], [0.85, 0], [0.45, 0]], ring: [[1.0, -0.08], [0.95, 0], [0.55, 0]],
-      pinky: [[0.8, 0], [0.9, 0], [0.45, 0]], thumb: [[-0.02, -0.213], [-0.083, -0.141], [0.006, 0]],
+      index: [[0.95, 0.05], [1.0, 0], [0.55, 0]], middle: [[1.05, -0.01], [1.1, 0], [0.55, 0]], ring: [[1.1, -0.06], [1.1, 0], [0.55, 0]],
+      pinky: [[1.12, -0.12], [1.05, 0], [0.5, 0]], thumb: [[0.45, -0.1], [-0.05, -0.1], [0, 0]],
     },
   },
   trigger: {
@@ -142,6 +148,24 @@ const EASE = {
 
 const ramp = (v, a, b) => { const t = clamp((v - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
 
+/**
+ * Damped spring on three channels (semi-implicit Euler, sub-stepped at 240 Hz so a 50 ms hitch
+ * stays stable). k = stiffness (1/s^2), z = damping ratio (< 1 overshoots a little).
+ */
+class Spring3 {
+  constructor(k, z) { this.x = new THREE.Vector3(); this.v = new THREE.Vector3(); this.k = k; this.c = 2 * z * Math.sqrt(k); }
+  step(dt, tx = 0, ty = 0, tz = 0) {
+    const n = Math.max(1, Math.ceil(dt * 240)), h = dt / n, x = this.x, v = this.v;
+    for (let i = 0; i < n; i++) {
+      v.x += (this.k * (tx - x.x) - this.c * v.x) * h; v.y += (this.k * (ty - x.y) - this.c * v.y) * h; v.z += (this.k * (tz - x.z) - this.c * v.z) * h;
+      x.addScaledVector(v, h);
+    }
+    return x;
+  }
+}
+const _sun = new THREE.Vector3(), _camQ = new THREE.Quaternion(), _eye = new THREE.Vector3();
+const KEY_AT = new THREE.Vector3(0.08, -0.12, -0.45); // shadow-camera aim: the middle of the gun and hands
+
 function materials() {
   const std = (color, metalness, roughness) => new THREE.MeshStandardMaterial({ color, metalness, roughness, vertexColors: true });
   return {
@@ -167,7 +191,16 @@ export class Viewmodel {
     this.key = new THREE.DirectionalLight(0xffffff, 1); this.key.position.set(-1.3, 2.2, 0.9);
     this.fill = new THREE.DirectionalLight(0xffffff, 1); this.fill.position.set(1.6, -0.4, 1.2);
     this.rim = new THREE.DirectionalLight(0xffffff, 1); this.rim.position.set(1.7, 0.9, -1.6);
-    this.scene.add(this.hemi, this.key, this.fill, this.rim);
+    this.scene.add(this.hemi, this.key, this.fill, this.rim, this.key.target);
+    // v7: the key is the world's sun, turned into view space every frame, and it casts shadows
+    // across the gun and both arms (a tight 0.9 m ortho frustum, 1024 map)
+    this.key.castShadow = true;
+    const ksc = this.key.shadow.camera;
+    ksc.left = -0.45; ksc.right = 0.45; ksc.top = 0.45; ksc.bottom = -0.45; ksc.near = 0.05; ksc.far = 3;
+    this.key.shadow.mapSize.set(1024, 1024);
+    this.key.shadow.bias = -0.0005; this.key.shadow.normalBias = 0.0035; this.key.shadow.radius = 2;
+    this.key.target.position.copy(KEY_AT);
+    this.sunLit = 1; // 0 when the player stands in a world shadow (raycast toward the sun)
     this.look = null;
     this.looks = LOOK;
 
@@ -292,7 +325,13 @@ export class Viewmodel {
     gun.add(this.light);
     this.muzzleLocal = new THREE.Vector3(0, 0.008, -0.64);
     this.scene.add(gun);
-    this.flashT = 0; this.kick = 0; this.roll = 0; this.swayX = 0; this.swayY = 0; this.sprint = 0; this.lastReload = 0;
+    this.flashT = 0; this.kick = 0; this.swayX = 0; this.swayY = 0; this.sprint = 0; this.lastReload = 0;
+    // v7 motion springs: look sway (x yaw-lag, y pitch-lag, z roll into the turn), recoil
+    // position (x, y, z back) and rotation (pitch up, yaw, roll); bobAmt / strafe are smoothed
+    this.sway = new Spring3(170, 0.62);
+    this.recoilPos = new Spring3(420, 0.72);
+    this.recoilRot = new Spring3(300, 0.5);
+    this.bobAmt = 0; this.strafe = 0; this.shot = 0;
     this.hinge = 0; this.hingeFlash = 0; this.denyT = 9; this.timeline = 'then';
     this.rigPose = RIG_POSE;
     this.sp = makePose(); // support-hand pose this frame (rig)
@@ -311,10 +350,42 @@ export class Viewmodel {
     this.look = tl;
   }
 
+  /** Hook the viewmodel light rig to the world's sun / sky and the main camera (main.js). */
+  bindWorld(world, camera) { this.world = world; this.mainCamera = camera; }
+
+  /**
+   * Viewmodel lighting that matches the scene: the key light takes the world sun's colour and
+   * intensity and its direction in view space (so turning toward the sun back-lights the gun),
+   * and dims smoothly when a wall puts the player in shadow; the hemisphere takes the world's sky
+   * and ground colours with "up" following the camera pitch. Fill and rim stay from LOOK.
+   */
+  updateLighting(dt, player) {
+    const W = this.world, C = this.mainCamera;
+    if (!W || !C) return;
+    _camQ.copy(C.quaternion).invert();
+    _sun.subVectors(W.sun.position, W.sun.target.position).normalize();
+    // in a world shadow? one ray from the eye toward the sun (boxes only, cheap)
+    player.eyePos(_eye);
+    const lit = W.collision.blocks(_eye, _sun, 60) ? 0 : 1;
+    this.sunLit = damp(this.sunLit, lit, 6, dt);
+    const view = _dir.copy(_sun).applyQuaternion(_camQ);
+    this.key.position.copy(KEY_AT).addScaledVector(view, 1.5);
+    this.key.color.copy(W.sun.color);
+    this.key.intensity = W.sun.intensity * 0.72 * lerp(0.12, 1, this.sunLit);
+    this.hemi.color.copy(W.hemi.color); this.hemi.groundColor.copy(W.hemi.groundColor);
+    this.hemi.intensity = W.hemi.intensity * 0.55 * lerp(0.8, 1, this.sunLit);
+    this.hemi.position.set(0, 1, 0).applyQuaternion(_camQ);
+  }
+
   fire() {
     this.flashT = 0.05;
     this.kick = Math.min(1.5, this.kick + 0.75);
-    this.roll = rand(-1, 1);
+    // recoil: a hard shove back and up with a random yaw/roll, the springs bring it home with a
+    // small overshoot; follow-up shots in a burst stack a little less (shot fatigue)
+    const f = 1 / (1 + this.shot * 0.35);
+    this.shot = Math.min(4, this.shot + 1);
+    this.recoilPos.v.x += rand(-0.08, 0.08); this.recoilPos.v.y += 0.18 * f; this.recoilPos.v.z += 1.55 * f;
+    this.recoilRot.v.x += rand(2.3, 2.9) * f; this.recoilRot.v.y += rand(-0.55, 0.55); this.recoilRot.v.z += rand(-1.3, 1.3);
     this.flash.rotation.z = rand(6.3);
     this.flash.scale.setScalar(rand(0.8, 1.3));
   }
@@ -355,6 +426,10 @@ export class Viewmodel {
       this.dropped.visible = false;
       this.scene.add(this.dropped);
       this.rifle = R;
+      // v7: gun and hands shadow each other under the view-space sun
+      for (const o of [P.Body, P.BoltRelease, P.Trigger, P.Mag, P.Charge, this.hingeCuff]) o.traverse((m) => {
+        if (m.isMesh && m.material !== R.materials.Glass && m.material !== R.materials.Accent) m.castShadow = m.receiveShadow = true;
+      });
       return true;
     } catch (err) {
       console.warn('Rifle model failed to load, using the placeholder:', err);
@@ -370,11 +445,12 @@ export class Viewmodel {
       rig.scale.l = this.rigPose.armScale[0]; rig.scale.r = this.rigPose.armScale[1];
       this.scene.add(rig.root);
       // the Hinge rides the left forearm bone, centred on and sized to the glove gauntlet
-      const c = rig.section('l', 0.085), lower = rig.sides.l.lower, k = 1 / ARM_SCALE;
+      // v7: it sits over the glove gauntlet, just below the sleeve hem (the cuff geometry is centred 9 cm along its own axis)
+      const at = 0.036, c = rig.section('l', at), lower = rig.sides.l.lower, k = 1 / ARM_SCALE;
       lower.add(this.hingeCuff);
-      this.hingeCuff.position.set(c.cx, rig.sides.l.lowerLen + 0.005, c.cz);
+      this.hingeCuff.position.set(c.cx, rig.sides.l.lowerLen - at + 0.09, c.cz);
       this.hingeCuff.rotation.set(Math.PI / 2, 0, this.rigPose.hingeRoll);
-      this.hingeCuff.scale.set(((c.rx - 0.001) / 0.039) * k, ((c.rz - 0.001) / 0.039) * k, k);
+      this.hingeCuff.scale.set(((c.rx + 0.0022) / 0.039) * k, ((c.rz + 0.0022) / 0.039) * k, k);
       for (const o of [this.supportHand, this.triggerHand, this.supportArm.userData.proc, this.triggerArm.userData.proc]) o.visible = false;
       this.camera.fov = this.rigPose.fov; this.camera.updateProjectionMatrix();
       this.driveRig();
@@ -569,32 +645,48 @@ export class Viewmodel {
 
   update(dt, player, cmd, time) {
     const lx = (cmd?.lookX || 0) + (cmd?.padX || 0), ly = (cmd?.lookY || 0) + (cmd?.padY || 0);
-    this.swayX = damp(this.swayX, clamp(-lx * 1.2, -0.05, 0.05), 11, dt);
-    this.swayY = damp(this.swayY, clamp(ly * 1.2, -0.045, 0.045), 11, dt);
+    // look sway: the gun lags the turn on a spring (slight overshoot when the mouse stops) and
+    // rolls into it; swayX / swayY keep their old meaning for everything below
+    const sw = this.sway.step(dt, clamp(-lx * 1.2, -0.05, 0.05), clamp(ly * 1.2, -0.045, 0.045), clamp(-lx * 0.9, -0.04, 0.04));
+    this.swayX = sw.x; this.swayY = sw.y;
     this.kick = damp(this.kick, 0, 13, dt);
+    this.shot = damp(this.shot, 0, 5, dt);
     this.hinge = damp(this.hinge, 0, 18, dt);
     this.hingeFlash = damp(this.hingeFlash, 0, 9, dt);
     this.denyT += dt;
     this.sprint = damp(this.sprint, player.sprinting ? 1 : 0, player.sprinting ? 10 : 19, dt);
     const a = player.ads, free = 1 - a * 0.88, sp = this.sprint, sl = player.slide;
-    const bob = player.moveAmount * free * (1 + sp * 1.1);
+    // walk bob: smoothed amount so starts/stops ease in; strafe lean from sideways velocity
+    this.bobAmt = damp(this.bobAmt, player.moveAmount * (1 + sp * 1.1), 9, dt);
+    const bob = this.bobAmt * free;
+    const lat = player.vel ? player.vel.x * Math.cos(player.yaw) - player.vel.z * Math.sin(player.yaw) : 0;
+    this.strafe = damp(this.strafe, clamp(lat / 6, -1, 1), 7, dt);
+    const ph = player.bobPhase;
+    const rp = this.recoilPos.step(dt), rr = this.recoilRot.step(dt);
+    const rk = lerp(1, 0.32, a); // ADS keeps the recoil tight on the sight
     const rl = this.reload(player, dt);
-    const k = this.kick, h = this.hinge;
+    const h = this.hinge;
     // denial: a damped sideways shudder over ~0.3 s
     const deny = this.denyT < 0.4 ? Math.sin(this.denyT * 58) * Math.exp(-this.denyT * 11) : 0;
+    // idle breathing: a slow figure-eight with a matching tilt
+    const br = free * (1 - this.bobAmt * 0.6);
     const g = this.gun;
     if (this.look !== this.timeline) this.applyLook(this.timeline);
+    this.updateLighting(dt, player);
     const hipRot = this.rig ? this.rigPose.hipRot : HIP_ROT;
     g.position.lerpVectors(this.rig ? _hip.fromArray(this.rigPose.hip) : HIP, SIGHT, a);
-    g.position.x += Math.cos(player.bobPhase) * lerp(0.011, 0.028, sp) * bob + this.swayX * free - sp * 0.075 - rl.tilt * (this.rig ? 0.035 : 0.045) - sl * 0.03 * free
-      - h * 0.012 * free + deny * 0.045;
-    g.position.y += -Math.abs(Math.sin(player.bobPhase)) * lerp(0.015, 0.026, sp) * bob + this.swayY * free + Math.sin(time * 1.7) * 0.0025 * free
-      - sp * 0.05 + rl.tilt * (this.rig ? 0.045 : 0.02) + rl.jolt * 0.018 - player.dipView * 0.05 * free + k * 0.006 * free - sl * 0.025 * free + h * 0.01 * free;
-    g.position.z += k * lerp(0.062, 0.032, a) + rl.jolt * 0.008 + h * 0.012;
+    g.position.x += Math.cos(ph) * lerp(0.009, 0.024, sp) * bob + this.swayX * free - sp * 0.075 - rl.tilt * (this.rig ? 0.035 : 0.045) - sl * 0.03 * free
+      - h * 0.012 * free + deny * 0.045 + Math.sin(time * 0.8) * 0.0016 * br - this.strafe * 0.006 * free + rp.x * rk;
+    g.position.y += -(0.5 - 0.5 * Math.cos(2 * ph)) * lerp(0.013, 0.024, sp) * bob + this.swayY * free + Math.sin(time * 1.6) * 0.0014 * br
+      - sp * 0.05 + rl.tilt * (this.rig ? 0.045 : 0.02) + rl.jolt * 0.018 - player.dipView * 0.05 * free - sl * 0.025 * free + h * 0.01 * free + rp.y * rk;
+    g.position.z += rp.z * lerp(1.35, 0.6, a) + rl.jolt * 0.008 + h * 0.012 + Math.sin(2 * ph) * 0.004 * bob;
     g.rotation.set(
-      hipRot[0] * (1 - a) + k * lerp(0.085, 0.012, a) + this.swayY * 0.8 * free + rl.tilt * 0.2 + rl.jolt * 0.06 - sp * 0.3 - player.dipView * 0.08 * free + h * 0.05 * free,
-      hipRot[1] * (1 - a) + this.swayX * 1.2 * free + sp * 0.82 + rl.tilt * (this.rig ? 0.26 : 0.12) - rl.rack * 0.1 + this.roll * k * 0.012 + deny * 0.06,
-      hipRot[2] * (1 - a) + rl.tilt * (this.rig ? -0.26 : 0.5) - rl.rack * 0.62 + sp * 0.34 + this.swayX * 0.8 * free + this.roll * k * lerp(0.05, 0.012, a) + sl * 0.3 * free + h * 0.09 * free - deny * 0.05,
+      hipRot[0] * (1 - a) + rr.x * lerp(0.8, 0.14, a) + this.swayY * 0.8 * free + rl.tilt * 0.2 + rl.jolt * 0.06 - sp * 0.3 - player.dipView * 0.08 * free + h * 0.05 * free
+        + Math.sin(2 * ph + 0.4) * 0.009 * bob + Math.sin(time * 1.6 + 0.7) * 0.004 * br,
+      hipRot[1] * (1 - a) + this.swayX * 1.2 * free + sp * 0.82 + rl.tilt * (this.rig ? 0.26 : 0.12) - rl.rack * 0.1 + rr.y * 0.6 * rk + deny * 0.06
+        + Math.cos(ph) * 0.012 * bob,
+      hipRot[2] * (1 - a) + rl.tilt * (this.rig ? -0.26 : 0.5) - rl.rack * 0.62 + sp * 0.34 + sw.z * 1.1 * free + rr.z * lerp(0.9, 0.22, a) + sl * 0.3 * free + h * 0.09 * free - deny * 0.05
+        + Math.cos(ph) * 0.02 * bob + Math.sin(time * 0.8) * 0.005 * br - this.strafe * 0.05 * free,
     );
     // the Hinge hand itself snaps up and twists as it fires
     this.support.position.y += h * 0.035;
