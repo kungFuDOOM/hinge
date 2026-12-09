@@ -1,13 +1,15 @@
 import * as THREE from 'three';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 
 /*
  * Ported from BVS src/render/pipeline.js: ACES in the grade pass, HDR-only bloom
  * (threshold 1.35), the combined grade shader (edge-only CA fringe, split tone, contrast toe,
- * vignette, grain) and the separate viewmodel pass drawn after a depth clear.
+ * vignette, grain), half-res world-only GTAO, and the separate viewmodel pass drawn after
+ * a depth clear.
  *
  * HINGE adds uniforms to the grade (design doc 12.1 F2):
  *  timeline  0 = THEN, 1 = NOW. Swaps split tone and saturation. Always set to exactly 0 or 1
@@ -16,7 +18,7 @@ import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
  *  caBoost   edge CA multiplier, x4 spike decaying over 120 ms
  *  threads   screen-edge thread weave in the arrival colours, 120 ms
  * BVS's adaptive quality ladder was stripped (one greybox room does not need it); ?low=1 drops
- * bloom and MSAA. Every uniform change is a uniform write, never a recompile.
+ * GTAO, bloom, viewmodel shadow and MSAA. Every uniform change is a uniform write, never a recompile.
  */
 const GradeShader = {
   uniforms: {
@@ -91,6 +93,26 @@ export class Pipeline {
     const target = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: this.low ? 0 : 4 });
     const c = (this.composer = new EffectComposer(this.renderer, target));
     c.addPass(new RenderPass(scene, camera));
+    const halfW = Math.max(1, Math.floor(innerWidth * this.ratio * 0.5));
+    const halfH = Math.max(1, Math.floor(innerHeight * this.ratio * 0.5));
+    this.gtao = new GTAOPass(scene, camera, halfW, halfH, undefined, {
+      radius: 0.65,
+      distanceExponent: 1.6,
+      thickness: 0.85,
+      distanceFallOff: 1.0,
+      scale: 1.0,
+      samples: 12,
+    }, {
+      rings: 2,
+      samples: 12,
+      radius: 6,
+    });
+    this.gtao.output = GTAOPass.OUTPUT.Default;
+    this.gtao.blendIntensity = 0.45;
+    this.gtao.enabled = !this.low;
+    const setGtaoSize = this.gtao.setSize.bind(this.gtao);
+    this.gtao.setSize = (w, h) => setGtaoSize(Math.max(1, Math.floor(w * 0.5)), Math.max(1, Math.floor(h * 0.5)));
+    c.addPass(this.gtao);
     this.viewPass = new RenderPass(viewScene, viewCamera);
     this.viewPass.clear = false;
     this.viewPass.clearDepth = true;
@@ -107,12 +129,12 @@ export class Pipeline {
 
   resize() {
     const w = innerWidth, h = innerHeight;
+    for (const cam of [this.camera, this.viewCamera]) { cam.aspect = w / h; cam.updateProjectionMatrix(); }
     this.renderer.setPixelRatio(this.ratio);
     this.renderer.setSize(w, h);
     this.composer.setPixelRatio(this.ratio);
     this.composer.setSize(w, h);
     this.uniforms.aspect.value = w / h;
-    for (const cam of [this.camera, this.viewCamera]) { cam.aspect = w / h; cam.updateProjectionMatrix(); }
   }
 
   render(time, showView) {

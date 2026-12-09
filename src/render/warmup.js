@@ -14,6 +14,8 @@ export async function warmUp({ pipeline, fx, timeout = 6000 }) {
   const t0 = performance.now();
   try {
     camera.layers.enableAll();
+    scene.updateMatrixWorld(true);
+    viewScene.updateMatrixWorld(true);
     renderer.setRenderTarget(pipeline.composer.readBuffer);
     const compile = (s, c) => (renderer.compileAsync ? renderer.compileAsync(s, c) : renderer.compile(s, c));
     const jobs = [compile(scene, camera), compile(viewScene, viewCamera)];
