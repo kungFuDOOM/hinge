@@ -131,12 +131,10 @@ src/world/level.js      greybox layout data (boxes, signs, dummies, checkpoints)
 src/render/pipeline.js  composer, bloom, grade shader + timeline uniforms   (BVS port)
 src/render/warmup.js    compile + draw-everything warm-up, all layers       (BVS port)
 src/render/viewmodel.js rifle + arms + Hinge cuff, sway/bob/kick/reload     (BVS port)
+src/render/viewmodelArms.js skinned MakeHuman arms, AnimationMixer clips
 src/render/rifle.js     detailed rifle loader + PBR materials (v4)
-src/render/rigArms.js   stock Quaternius arms (subdivided, glove + sleeve) driven from the viewmodel rig
-src/render/gloveMaterial.js procedural tactical glove + twill sleeve shader (masks from the bind pose)
-src/render/subdivide.js one-level Loop subdivision for the skinned arm mesh (load time)
-src/render/arms.js      procedural pilot arms: fallback if the arm model fails to load
-tools/cut-arms.py       cuts the two arms out of the Quaternius character into public/models/pilot-arms.glb
+src/render/noise.js     shared detail-normal and value-noise helpers for the rifle
+tools/blender/build_viewmodel.py  pose and bake the arms in Blender (needs MPFB)
 src/render/fx.js        pooled particles, tracers, decals, casings          (BVS port, slimmed)
 src/render/builder.js   merged-geometry builder                             (BVS copy)
 src/render/textures.js  canvas textures: grid, signage (legible/scrambled), decals
@@ -162,7 +160,7 @@ The files were copied into this repo and then adapted. The BVS repo itself wasn'
 | `src/world/collision.js` | same | per-instance bounds, optional ground, `tl` and `id` on boxes, `overlaps()` |
 | `src/render/pipeline.js` | same | grade uniforms `timeline`, `shiftFlash`, `caBoost`, `threads`; adaptive quality ladder removed |
 | `src/render/warmup.js` | same | warms all layers; stand-ins removed |
-| `src/render/viewmodel.js` | same | placeholder materials; new human pilot arms (`src/render/arms.js`); Hinge cuff, `hingeKick`, `denyJolt`; overcharge aura removed |
+| `src/render/viewmodel.js` | same | placeholder materials; skinned MakeHuman arms (`viewmodel-arms.glb`); Hinge cuff, `hingeKick`, `denyJolt`; overcharge aura removed |
 | `src/render/fx.js` | same | kept particles, tracers, decals (per-layer), sparks, dust and casings |
 | `src/render/builder.js` | same | unchanged |
 | `src/core/audio.js` | same | gun, foley and hit recipes kept; shift, deny and ambience beds added |
@@ -201,26 +199,26 @@ The files were copied into this repo and then adapted. The BVS repo itself wasn'
 
 ## Credits / Third-party assets
 
-- **First-person arms** (`public/models/pilot-arms.glb`): the arms cut from the
-  *Universal Base Characters* pack by **Quaternius** (`Superhero_Male_FullBody.gltf`,
-  Standard/free version). The mesh, skin weights, skeleton and sculpted normal map are the
-  stock asset. Nothing from this pack was resculpted, and no image texture was added.
-  - Source: <https://quaternius.com/packs/universalbasecharacters.html>
-    (download: <https://quaternius.itch.io/universal-base-characters>)
-  - License: **CC0 1.0 Universal** (public domain dedication),
-    <https://creativecommons.org/publicdomain/zero/1.0/>. The license is stated on the pack page
-    and in the pack's `License_Standard.txt`. Attribution isn't required but is given here.
-  - What is used: both arms (upper arm through the fingertips), the 65-joint skeleton (three
-    bones per finger), the skin weights, and the sculpted normal map (knuckles, tendons, nails).
-  - Changes: `tools/cut-arms.py` cuts the two arms out of the character. `src/render/rigArms.js`
-    poses that skeleton on the carbine (support hand on the handguard, trigger hand on the
-    grip). At load, `src/render/subdivide.js` applies one level of Loop subdivision to the
-    stock mesh (4.6k to 18k triangles, skin weights interpolated) for rounder fingers, and
-    `src/render/gloveMaterial.js` shades it as a tactical glove and a twill sleeve. That shader
-    is self-made and fully procedural: leather grain, suede, rubber knuckle guard, stitched
-    seams, hook-and-loop strap, twill weave and sleeve folds are computed in code. The stock
-    normal map is kept on the glove at low strength. The glTF is uncompressed (no
-    Draco/meshopt), so it needs no decoder.
+- **First-person arms** (`public/models/viewmodel-arms.glb`): both forearms and hands
+  from the **MakeHuman base mesh**, generated in Blender by **MPFB 2.0.18** (build 20261207)
+  with the bundled game-engine skeleton. Only assets bundled with MPFB were used. No CC-BY
+  pack from the MakeHuman asset repositories was downloaded.
+  - Tool: <https://extensions.blender.org/add-ons/mpfb/> (addon is GPL-3.0-or-later; not shipped)
+  - Download used to generate the mesh: <https://files.makehumancommunity.org/plugins/mpfb2-latest.zip>
+  - Why the mesh is CC0: MakeHuman's bundled assets (base mesh, targets, the game-engine rig)
+    are CC0, and the project states that exports are CC0.
+    License text: <https://github.com/makehumancommunity/makehuman/blob/master/LICENSE.md>
+    (section C, bundled assets; section D, output). Same statement:
+    <https://static.makehumancommunity.org/makehuman/faq/can_i_sell_models_created_with_makehuman.html>
+    and <https://static.makehumancommunity.org/makehuman/faq/are_makehuman_files_free.html>.
+    Deed: <https://creativecommons.org/publicdomain/zero/1.0/>.
+  - What is used: a male young-adult body, cut to two short forearms and hands, with the
+    game-engine skeleton (three bones on every finger, including the thumb) and its skin weights.
+  - Changes, all in `tools/blender/build_viewmodel.py`: the arms are placed on this repo's rifle,
+    posed with IK and a closest-point contact solve, and baked to idle, fire, reload,
+    reload_empty, ads and draw. The glove and sleeve are materials on that mesh (dark leather,
+    ranger-green sleeve). Wrist bend off the forearm is clamped to 25 degrees in the solve.
+    The glTF is uncompressed (no Draco/meshopt), so it needs no decoder.
 - **Viewmodel rifle** (`public/models/rifle.glb`, `rifle-ao.jpg`): the "Sexton" carbine, an
   original design (no real-world model, brand or logo), built procedurally by
   `tools/build-rifle-v4.py` (Blender as a Python module): extruded and intersected profiles,

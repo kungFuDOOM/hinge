@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
-import { detailNormal, vnoise } from './rigArms.js';
+import { detailNormal, vnoise } from './noise.js';
 
 /*
  * Viewmodel rifle v4: the "Sexton" carbine, an original design built by tools/build-rifle-v4.py
