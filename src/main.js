@@ -15,6 +15,7 @@ import { HUD } from './ui/hud.js';
 import { Debug } from './ui/debug.js';
 import { TitleFx } from './ui/title.js';
 import { Game } from './game/game.js';
+import { RELOAD } from './entities/player.js';
 
 /*
  * Boot + main loop, adapted from BVS src/main.js: one requestAnimationFrame does
@@ -80,7 +81,7 @@ async function boot() {
     audio.hold(s === 'paused');
     show();
   };
-  const play = (lock = true) => { audio.unlock(); setState('playing'); if (lock) input.lock(); };
+  const play = (lock = true) => { audio.unlock(); setState('playing'); if (lock) input.lock(); if (!params.has('autostart')) viewmodel.playDraw(); };
   const pause = () => { if (state !== 'playing') return; setState('paused'); if (input.locked) document.exitPointerLock(); };
 
   $('title').addEventListener('click', () => play());
@@ -143,6 +144,12 @@ async function boot() {
         game.frame++;
         const cmd = input.command(dt);
         game.update(dt, cmd);
+        const vm = params.get('vm');
+        if (vm === 'reload') {
+          p.reloadKind = 'tactical';
+          p.reloadT = RELOAD.tactical.time * (1 - 0.2);
+          p.ammo = Math.min(p.ammo, 10);
+        }
         viewmodel.update(dt, p, cmd, time);
         hud.update(game, dt);
       } else {
@@ -170,7 +177,7 @@ async function boot() {
   };
 
   window.__hinge = {
-    game, world, pipeline, debug, warm,
+    game, world, pipeline, debug, warm, viewmodel,
     get state() { return state; },
     /** A real press through the input path (same as Q). */
     press() { input.shiftAt = performance.now(); input.pressed.add('Shift'); },
@@ -182,6 +189,7 @@ async function boot() {
 
   $('loading').remove();
   if (params.get('nodebug') === '1') debug.show = false;
+  if (params.get('vm') === 'wrist') viewmodel.frameWrist();
   if (params.get('autostart') === '1') play(false);
   else setState('title');
   pipeline.renderer.setAnimationLoop(frame);
