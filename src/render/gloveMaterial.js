@@ -58,7 +58,7 @@ export function gloveMaterial(normalMap) {
     sheen: 1, sheenRoughness: 0.55, sheenColor: 0xffffff,
     specularIntensity: 0.6,
     normalMap: normalMap || null,
-    normalScale: normalMap ? new THREE.Vector2(0.3, 0.3) : undefined,
+    normalScale: new THREE.Vector2(normalMap ? 0.3 : 1, normalMap ? 0.3 : 1),
   });
   m.userData.u = u;
   m.onBeforeCompile = (sh) => {
@@ -155,6 +155,7 @@ normal = vmBump(-vViewPosition, normal, vmH, faceDirection);`)
 material.sheenColor = vmSheen;
 material.specularColor *= mix(1.0, 0.45, vSleeve);`);
   };
-  m.customProgramCacheKey = () => 'hinge-arms-v7-glove';
+  // the forearm keeps the stock normal map; the v8 hands do not, and that changes the shader
+  m.customProgramCacheKey = () => `hinge-arms-v7-glove-${normalMap ? 'nrm' : 'flat'}`;
   return m;
 }

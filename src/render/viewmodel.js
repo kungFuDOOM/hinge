@@ -82,8 +82,7 @@ function lerpPose(dst, a, b, t) {
  * fingers (wrist -> knuckles) and palm (direction the palm faces) place the hand (see
  * rigArms.frame); elbow (camera space) is the direction from the wrist to the elbow; pose holds
  * [curl, splay] in radians for the three bones of each digit. shoulder: camera space.
- * support: C-clamp on the left of the cedar handguard, back of the hand toward the camera,
- * index along the side, the other fingers wrapping under, thumb over the top.
+ * support: palm under the handguard, fingers curled up the far side, thumb along the near side.
  */
 const OPEN = { index: [[0.15, 0.1], [0.1], [0.05]], middle: [[0.15], [0.1], [0.05]], ring: [[0.2, -0.05], [0.15], [0.05]], pinky: [[0.25, -0.12], [0.2], [0.1]], thumb: [[0.1, 0.5], [0.1], [0.05]] };
 export const RIG_POSE = {
@@ -94,28 +93,29 @@ export const RIG_POSE = {
   // trigger grip keeps the fingertip solve (index near the trigger blade). Support fingers
   // curl onto the handguard. Wrist bend is clamped in rigArms so the forearm stays straight.
   support: {
-    // v7: palm under the handguard just ahead of the receiver, metacarpals crossing it at ~55
-    // degrees so the fingers wrap up the far side (every finger curled, index included) and the
-    // thumb runs along the near side; the forearm drops out of frame bottom-left
+    // Palm under the handguard just ahead of the receiver, metacarpals crossing it so the
+    // fingers wrap up the far side and the thumb runs along the near side. v8 curls the
+    // slimmer fingers a little further so the tips and the thumb meet the handguard.
     wrist: [-0.05, -0.074, -0.175], fingers: [0.82, 0.3, -0.5], palm: [-0.35, 0.93, 0], shoulder: [-0.24, -0.42, 0.05], elbow: [-0.7, -0.5, 0.5],
     pose: {
-      index: [[0.95, 0.05], [1.0, 0], [0.55, 0]], middle: [[1.05, -0.01], [1.1, 0], [0.55, 0]], ring: [[1.1, -0.06], [1.1, 0], [0.55, 0]],
-      pinky: [[1.12, -0.12], [1.05, 0], [0.5, 0]], thumb: [[0.45, -0.1], [-0.05, -0.1], [0, 0]],
+      index: [[1.0, 0.04], [1.12, 0], [0.95, 0]], middle: [[1.1, -0.02], [1.22, 0], [1.0, 0]], ring: [[1.15, -0.06], [1.22, 0], [0.95, 0]],
+      pinky: [[1.18, -0.12], [1.15, 0], [0.88, 0]], thumb: [[0.55, -0.05], [0.22, -0.05], [0.35, 0]],
     },
   },
   trigger: {
     wrist: [0.056, -0.134, 0.186], fingers: [-0.147, 0.083, -0.726], palm: [-0.935, 0.394, 0.05], shoulder: [0.26, -0.42, 0.3], elbow: [0.35, -0.42, 0.84],
     pose: {
-      index: [[0.175, 0.159], [0.517, 0], [0.594, 0]], middle: [[0.885, -0.041], [1.125, 0], [0.515, 0]], ring: [[0.839, -0.01], [1.258, 0], [0.578, 0]],
+      index: [[0.42, 0.1], [0.78, 0], [0.68, 0]], middle: [[0.9, -0.04], [1.18, 0], [0.68, 0]], ring: [[0.86, -0.02], [1.28, 0], [0.72, 0]],
       pinky: [[0.8, -0.009], [1.173, 0], [0.82, 0]], thumb: [[0.786, 0.072], [-0.2, 0.1], [-0.2, 0]],
     },
   },
   reload: {
-    // hand closed round the seated mag (contact-solved); every mag-carrying key below is this
-    // grip moved rigidly (see magKey), so the mag never slides in the fingers
+    // hand closed round the seated mag; every mag-carrying key below is this grip moved
+    // rigidly (see magKey), so the mag never slides in the fingers. v8 closes the
+    // fingers a little further for the slimmer hand.
     pull: {
       wrist: [-0.038, -0.201, 0.003], fingers: [0.101, -0.037, -1.063], palm: [0.956, -0.019, 0.203], elbow: [-0.45, -0.72, 0.53],
-      pose: { index: [[1.358, 0.003], [1.284, 0], [0.587, 0]], middle: [[1.028, 0], [1.556, 0], [0.627, 0]], ring: [[0.925, -0.044], [1.509, 0], [0.723, 0]], pinky: [[1.045, -0.069], [1.533, 0], [0.742, 0]], thumb: [[0.042, 0.278], [-0.2, 0.3], [-0.2, 0]] },
+      pose: { index: [[1.4, 0.02], [1.4, 0], [0.9, 0]], middle: [[1.15, 0], [1.6, 0], [0.95, 0]], ring: [[1.05, -0.04], [1.58, 0], [0.95, 0]], pinky: [[1.15, -0.08], [1.55, 0], [0.9, 0]], thumb: [[0.28, 0.2], [0.15, 0.12], [0.25, 0]] },
     },
     // open hand just in front of the mag, about to close
     reach: { wrist: [-0.06, -0.19, 0.02], fingers: [0.15, -0.1, -1.0], palm: [0.95, 0.1, 0.25], elbow: [-0.45, -0.72, 0.53], pose: OPEN },
