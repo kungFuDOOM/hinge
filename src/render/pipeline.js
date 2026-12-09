@@ -74,7 +74,7 @@ const GradeShader = {
 export class Pipeline {
   constructor(canvas, { low = false } = {}) {
     const r = (this.renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' }));
-    this.ratio = Math.min(devicePixelRatio, low ? 1 : 1.5);
+    this.ratio = Math.min(devicePixelRatio, low ? 1 : 2);
     this.low = low;
     r.setPixelRatio(this.ratio);
     r.setSize(innerWidth, innerHeight);

@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { rbox, cyl, sphere, torus, limb } from './builder.js';
 import { matrix } from '../core/utils.js';
+import { leatherGrainMaps, fabricWeaveMaps } from './textures.js';
 
 /*
  * Procedural human pilot arms for the viewmodel: gloved hands posed in a hand frame and
@@ -13,16 +14,35 @@ import { matrix } from '../core/utils.js';
 const _m = new THREE.Matrix4(), _p = new THREE.Vector3(), _q = new THREE.Quaternion(), _s = new THREE.Vector3(), _e = new THREE.Euler();
 
 export function armMaterials() {
-  const std = (color, metalness, roughness) => new THREE.MeshStandardMaterial({ color, metalness, roughness, vertexColors: true });
+  const leather = leatherGrainMaps(256);
+  const fabric = fabricWeaveMaps(256);
+  const tile = (tex, rep) => {
+    const t = tex.clone();
+    t.repeat.set(rep, rep);
+    t.needsUpdate = true;
+    return t;
+  };
+  const std = (color, metalness, roughness, opts = {}) => new THREE.MeshPhysicalMaterial({
+    color,
+    metalness,
+    roughness,
+    vertexColors: true,
+    fog: false,
+    ...opts,
+  });
+  const gloveN = tile(leather.normalMap, 12);
+  const padN = tile(leather.normalMap, 18);
+  const sleeveN = tile(fabric.normalMap, 14);
+  const cuffN = tile(fabric.normalMap, 20);
   return {
-    glove: std(0x26282d, 0.05, 0.6), // charcoal synthetic leather
-    pad: std(0x111214, 0.0, 0.45), // moulded knuckle / finger padding
-    suede: std(0x3e3a34, 0.0, 0.95), // palm and fingertip grip panels
-    stitch: std(0x5a574f, 0.0, 0.85),
-    sleeve: std(0x4f5541, 0.0, 0.94), // olive flight-suit fabric
-    cuff: std(0x3a3e31, 0.0, 0.96),
-    webbing: std(0x222326, 0.0, 0.85),
-    buckle: std(0x7d6a4a, 0.8, 0.4),
+    glove: std(0x282b31, 0.04, 0.54, { normalMap: gloveN, normalScale: new THREE.Vector2(0.45, 0.45), specularIntensity: 0.65 }),
+    pad: std(0x131518, 0.02, 0.42, { normalMap: padN, normalScale: new THREE.Vector2(0.35, 0.35), clearcoat: 0.15, clearcoatRoughness: 0.5 }),
+    suede: std(0x3f3b34, 0.0, 0.90, { normalMap: padN, normalScale: new THREE.Vector2(0.6, 0.6), sheen: 0.35, sheenRoughness: 0.85, sheenColor: new THREE.Color(0x6d665c) }),
+    stitch: std(0x625e55, 0.0, 0.82),
+    sleeve: std(0x4b5240, 0.0, 0.88, { normalMap: sleeveN, normalScale: new THREE.Vector2(0.7, 0.7), sheen: 0.55, sheenRoughness: 0.78, sheenColor: new THREE.Color(0x7c8470) }),
+    cuff: std(0x363b2f, 0.0, 0.92, { normalMap: cuffN, normalScale: new THREE.Vector2(0.8, 0.8), sheen: 0.5, sheenRoughness: 0.82, sheenColor: new THREE.Color(0x686e5e) }),
+    webbing: std(0x232528, 0.0, 0.84, { normalMap: cuffN, normalScale: new THREE.Vector2(0.65, 0.65) }),
+    buckle: std(0x88724e, 0.86, 0.34),
   };
 }
 

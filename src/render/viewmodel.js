@@ -52,8 +52,8 @@ const _mt = new THREE.Matrix4(), _ms = new THREE.Vector3(), _eul = new THREE.Eul
 
 /* Viewmodel light rig per timeline: key (upper left, front), fill (low right), rim (behind right). */
 export const LOOK = {
-  then: { sky: 0xe6d0a6, ground: 0x4e3622, hemi: 0.5, key: 0xffc885, keyI: 2.2, fill: 0x9c8a74, fillI: 0.45, rim: 0xffe0b0, rimI: 1.5, env: 0.45 },
-  now: { sky: 0x6c9799, ground: 0x182120, hemi: 0.45, key: 0xc4e8e4, keyI: 1.4, fill: 0x4f8186, fillI: 0.5, rim: 0x4fe0d0, rimI: 2.6, env: 0.4 },
+  then: { sky: 0xe6d0a6, ground: 0x523925, hemi: 0.46, key: 0xffcda0, keyI: 1.70, fill: 0xa6947e, fillI: 0.48, rim: 0xffe4bc, rimI: 2.0, env: 0.65 },
+  now: { sky: 0x6c9799, ground: 0x1a2423, hemi: 0.45, key: 0xc4e8e4, keyI: 1.35, fill: 0x548a90, fillI: 0.54, rim: 0x4fe0d0, rimI: 2.75, env: 0.58 },
 };
 
 const DIG = ['index', 'middle', 'ring', 'pinky', 'thumb'];
@@ -150,8 +150,8 @@ function materials() {
     brass: std(0xb08a4a, 0.85, 0.35),
     cedar: std(0x4e2a18, 0.05, 0.6),
     paint: std(0xffffff, 0.1, 0.6),
-    bronze: std(0x9a6a34, 0.9, 0.38),
-    ceramic: std(0x8e887c, 0.0, 0.42),
+    bronze: new THREE.MeshPhysicalMaterial({ color: 0x9a6a34, metalness: 0.9, roughness: 0.34, vertexColors: true, clearcoat: 0.12, clearcoatRoughness: 0.35 }),
+    ceramic: new THREE.MeshPhysicalMaterial({ color: 0x8e887c, metalness: 0.0, roughness: 0.38, vertexColors: true, specularIntensity: 0.75 }),
   };
 }
 
@@ -164,10 +164,23 @@ export class Viewmodel {
     this.camera = new THREE.PerspectiveCamera(55, 1, 0.01, 10);
     // own light rig, retinted per timeline in applyLook()
     this.hemi = new THREE.HemisphereLight(0xffffff, 0x000000, 1);
-    this.key = new THREE.DirectionalLight(0xffffff, 1); this.key.position.set(-1.3, 2.2, 0.9);
+    this.key = new THREE.DirectionalLight(0xffffff, 1);
+    this.key.position.set(-1.15, 2.0, 0.95);
+    this.key.target.position.set(0.10, -0.09, -0.36);
+    this.key.castShadow = true;
+    this.key.shadow.mapSize.set(1024, 1024);
+    this.key.shadow.camera.left = -0.48;
+    this.key.shadow.camera.right = 0.48;
+    this.key.shadow.camera.top = 0.48;
+    this.key.shadow.camera.bottom = -0.48;
+    this.key.shadow.camera.near = 0.4;
+    this.key.shadow.camera.far = 4.0;
+    this.key.shadow.bias = -0.0002;
+    this.key.shadow.normalBias = 0.0025;
+    this.key.shadow.radius = 2.0;
     this.fill = new THREE.DirectionalLight(0xffffff, 1); this.fill.position.set(1.6, -0.4, 1.2);
     this.rim = new THREE.DirectionalLight(0xffffff, 1); this.rim.position.set(1.7, 0.9, -1.6);
-    this.scene.add(this.hemi, this.key, this.fill, this.rim);
+    this.scene.add(this.hemi, this.key, this.key.target, this.fill, this.rim);
     this.look = null;
     this.looks = LOOK;
 
@@ -261,6 +274,7 @@ export class Viewmodel {
     this.triggerArm = arm(TRIGGER_WRIST, { sleeveAt: 0.075, patch: 1.4 });
     gun.add(this.mag, this.charge, this.support, this.triggerArm);
     gun.traverse((m) => { m.castShadow = false; m.receiveShadow = false; });
+    this.hingeCuff.traverse((m) => { if (m.isMesh) { m.castShadow = true; m.receiveShadow = true; } });
     this.dropped = this.mag.clone();
     this.dropped.visible = false;
     this.dropV = new THREE.Vector3();
@@ -309,6 +323,11 @@ export class Viewmodel {
     this.rim.color.setHex(L.rim); this.rim.intensity = L.rimI;
     this.scene.environmentIntensity = L.env;
     this.look = tl;
+    const armU = this.rig?.mesh?.material?.userData?.u;
+    if (armU) {
+      armU.uKeyDirView.value.copy(this.key.position).sub(this.key.target.position).normalize();
+      armU.uKeyCol.value.copy(this.key.color).multiplyScalar(this.key.intensity * 0.55);
+    }
   }
 
   fire() {
@@ -354,6 +373,9 @@ export class Viewmodel {
       this.dropped = this.mag.clone();
       this.dropped.visible = false;
       this.scene.add(this.dropped);
+      for (const o of [P.Body, P.Mag, P.Charge, P.BoltRelease, P.Trigger]) {
+        o.traverse((m) => { if (m.isMesh) { m.castShadow = true; m.receiveShadow = true; } });
+      }
       this.rifle = R;
       return true;
     } catch (err) {
@@ -377,6 +399,7 @@ export class Viewmodel {
       this.hingeCuff.scale.set(((c.rx - 0.001) / 0.039) * k, ((c.rz - 0.001) / 0.039) * k, k);
       for (const o of [this.supportHand, this.triggerHand, this.supportArm.userData.proc, this.triggerArm.userData.proc]) o.visible = false;
       this.camera.fov = this.rigPose.fov; this.camera.updateProjectionMatrix();
+      this.applyLook(this.timeline);
       this.driveRig();
       return true;
     } catch (err) {
