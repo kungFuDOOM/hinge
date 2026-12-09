@@ -215,10 +215,26 @@ The files were copied into this repo and then adapted. The BVS repo itself wasn'
   - What is used: a male young-adult body, cut to two short forearms and hands, with the
     game-engine skeleton (three bones on every finger, including the thumb) and its skin weights.
   - Changes, all in `tools/blender/build_viewmodel.py`: the arms are placed on this repo's rifle,
-    posed with IK and a closest-point contact solve, and baked to idle, fire, reload,
-    reload_empty, ads and draw. The glove and sleeve are materials on that mesh (dark leather,
-    ranger-green sleeve). Wrist bend off the forearm is clamped to 25 degrees in the solve.
+    posed with IK so the trigger hand closes on the pistol grip and the support hand closes on
+    the handguard (and on the magazine during reload), and baked to idle, fire, reload,
+    reload_empty, ads and draw. A knuckle pad, finger panels, a wrist strap and a sleeve cuff
+    are extra skinned geometry. A high-poly pass (joint creases, knuckle bulges, one subdivision)
+    is baked to a tangent normal and an AO map and composited onto the PBR textures below.
     The glTF is uncompressed (no Draco/meshopt), so it needs no decoder.
+  - Other CC0 rigged FPS arms were checked and not used. WRAD Arms
+    (<https://wriks.itch.io/wrad-arms>, CC0) and PSX First Person Arms
+    (<https://drillimpact.itch.io/psx-first-person-arms-free>, CC0) are low-poly retro meshes
+    (about 1200 triangles, 512² hand-painted textures). Quaternius's glove on poly.pizza is CC0
+    but a single unrigged mitten. They read more cartoon than this mesh, so the MakeHuman
+    base stayed.
+- **Glove leather** (`brown_leather`, packed into the glTF): CC0 PBR scan by Rob Tuytel,
+  Poly Haven. <https://polyhaven.com/a/brown_leather> —
+  <https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/brown_leather/brown_leather_albedo_1k.jpg>
+  plus the matching `nor_gl` and `rough` 1K JPEGs. License: CC0.
+- **Sleeve canvas** (`hessian_230`, packed into the glTF): CC0 PBR hessian by Rob Tuytel,
+  Poly Haven, tinted ranger green. <https://polyhaven.com/a/hessian_230> —
+  <https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/hessian_230/hessian_230_diff_1k.jpg>
+  plus the matching `nor_gl` and `rough` 1K JPEGs. License: CC0.
 - **Viewmodel rifle** (`public/models/rifle.glb`, `rifle-ao.jpg`): the "Sexton" carbine, an
   original design (no real-world model, brand or logo), built procedurally by
   `tools/build-rifle-v4.py` (Blender as a Python module): extruded and intersected profiles,

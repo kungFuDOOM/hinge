@@ -45,7 +45,9 @@ export const LOOK = {
 
 /** Hip placement and viewmodel FOV while the skinned arms are loaded. */
 export const RIG_POSE = {
-  hip: [0.16, 0.02, -0.48], hipRot: [0.07, 0.12, 0.08], fov: 56,
+  // Lower, closer, and less shoved to the right: grip in the lower right, muzzle toward center.
+  // Grip and both hands in the lower right, muzzle yawed toward the center, large in frame.
+  hip: [0.05, 0.055, -0.32], hipRot: [0.05, 0.32, 0.06], fov: 50,
 };
 
 
@@ -344,9 +346,10 @@ export class Viewmodel {
 
   /** Close viewmodel camera on the support wrist, for the art check. */
   frameWrist() {
-    this.camera.position.set(-0.06, -0.01, 0.16);
-    this.camera.lookAt(-0.02, -0.04, -0.15);
-    this.camera.fov = 40;
+    // Just outside the trigger hand, looking at the grip. The previous offset sat inside the palm.
+    this.camera.position.set(0.32, 0.04, -0.05);
+    this.camera.lookAt(0.04, -0.06, -0.38);
+    this.camera.fov = 38;
     this.camera.updateProjectionMatrix();
   }
 

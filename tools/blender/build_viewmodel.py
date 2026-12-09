@@ -131,9 +131,10 @@ def place_shoulders(rig):
         rig.matrix_world @ rig.pose.bones["upperarm_l"].head
         + rig.matrix_world @ rig.pose.bones["upperarm_r"].head
     ) / 2
-    # Behind (-Y) and below the rifle origin, within a 0.56 m arm reach of both grips.
-    # Far enough forward that a 0.56 m arm reaches the handguard (y ~ 0.25) and the grip.
-    target = Vector((0.02, -0.15, -0.28))
+    # Low and just behind the gun, so each elbow can sit below its wrist instead of
+    # sticking straight out to the side (that read as a tube pointed at the camera).
+    # Still close enough that a 0.52 m arm reaches the handguard.
+    target = Vector((0.0, -0.05, -0.33))
     rig.location += target - center
     bpy.context.view_layer.update()
     bpy.ops.object.select_all(action="DESELECT")
@@ -156,6 +157,9 @@ def place_shoulders(rig):
                 n += 1
     bone = rig.matrix_world @ rig.pose.bones["hand_r"].head
     dist = (acc / max(n, 1) - bone).length
+    for side in "lr":
+        sh = rig.matrix_world @ rig.pose.bones[f"upperarm_{side}"].head
+        print(f"shoulder {side} {tuple(round(c, 3) for c in sh)}")
     print(f"wrist/skin distance after placement: {dist:.3f} m ({n} verts)")
     if dist > 0.12:
         raise RuntimeError("armature and mesh diverged while placing the shoulders")
@@ -193,7 +197,8 @@ def cut_to_forearms(mesh, rig):
             rel = world - wrists[side]
             along = rel.dot(axes[side])  # + toward the elbow, - toward the fingers
             radial = (rel - axes[side] * along).length
-            if -0.24 <= along <= 0.17 and radial <= 0.11:
+            # Short forearm: about 11 cm of sleeve, the whole hand kept (negative along).
+            if -0.24 <= along <= 0.13 and radial <= 0.12:
                 keep = True
         if not keep:
             doomed.append(v)
@@ -201,6 +206,27 @@ def cut_to_forearms(mesh, rig):
     bounds = [e for e in bm.edges if e.is_boundary]
     if bounds:
         bmesh.ops.holes_fill(bm, edges=bounds, sides=8)
+    # Fold the sleeve cap inward so the opening is a recess, not a pipe aimed at the camera.
+    for side in "lr":
+        cap_faces = []
+        for f in bm.faces:
+            center = f.calc_center_median()
+            along = (center - wrists[side]).dot(axes[side])
+            if along > 0.10 and f.normal.dot(axes[side]) > 0.65:
+                cap_faces.append(f)
+        if not cap_faces:
+            continue
+        extruded = bmesh.ops.extrude_face_region(bm, geom=cap_faces)
+        new_verts = [g for g in extruded["geom"] if isinstance(g, bmesh.types.BMVert)]
+        if not new_verts:
+            continue
+        bmesh.ops.translate(bm, verts=new_verts, vec=-axes[side] * 0.012)
+        center = sum((v.co for v in new_verts), Vector()) / len(new_verts)
+        axis = axes[side]
+        for v in new_verts:
+            radial = v.co - center
+            along_c = axis * radial.dot(axis)
+            v.co = center + along_c + (radial - along_c) * 0.55
     big = [f for f in bm.faces if len(f.verts) > 4]
     if big:
         bmesh.ops.triangulate(bm, faces=big)
@@ -267,26 +293,60 @@ def leather_textures():
     return img_n, img_r
 
 
-def make_material(name, color, rough, normal, rough_img, sheen=0.15):
+TEX_DIR = os.path.join(ROOT, "tools", "blender", "textures")
+
+
+def load_tex(filename, color):
+    image = bpy.data.images.load(os.path.join(TEX_DIR, filename))
+    image.colorspace_settings.name = "sRGB" if color else "Non-Color"
+    image.pack()
+    return image
+
+
+def tinted_copy(image, tint, name):
+    """A direct texture, so the glTF exporter keeps one albedo map. Tint is in the pixels."""
+    copy = bpy.data.images.new(name, image.size[0], image.size[1], alpha=False)
+    copy.colorspace_settings.name = "sRGB"
+    src = list(image.pixels)
+    out = [0.0] * len(src)
+    for i in range(0, len(src), 4):
+        out[i] = src[i] * tint[0]
+        out[i + 1] = src[i + 1] * tint[1]
+        out[i + 2] = src[i + 2] * tint[2]
+        out[i + 3] = 1.0
+    copy.pixels.foreach_set(out)
+    copy.pack()
+    return copy
+
+
+def make_material(name, albedo, normal, rough):
+    """CC0 PBR. Sheen stays off: a white sheen factor was rendering the gloves as chrome."""
     m = bpy.data.materials.new(name)
     m.use_nodes = True
     nt = m.node_tree
     nt.nodes.clear()
     out = nt.nodes.new("ShaderNodeOutputMaterial")
     bsdf = nt.nodes.new("ShaderNodeBsdfPrincipled")
-    bsdf.inputs["Base Color"].default_value = color
     bsdf.inputs["Metallic"].default_value = 0.0
-    bsdf.inputs["Roughness"].default_value = rough
-    bsdf.inputs["Specular IOR Level"].default_value = 0.35
+    bsdf.inputs["Roughness"].default_value = 1.0
+    bsdf.inputs["Specular IOR Level"].default_value = 0.28
     if "Sheen Weight" in bsdf.inputs:
-        bsdf.inputs["Sheen Weight"].default_value = sheen
-        bsdf.inputs["Sheen Roughness"].default_value = 0.6
+        bsdf.inputs["Sheen Weight"].default_value = 0.0
+    tex_a = nt.nodes.new("ShaderNodeTexImage")
+    tex_a.name = "Albedo"
+    tex_a.image = albedo
+    tex_a.location = (-500, 200)
     nmap = nt.nodes.new("ShaderNodeNormalMap")
-    nmap.inputs["Strength"].default_value = 0.45 if name != "Sleeve" else 0.2
+    nmap.inputs["Strength"].default_value = 1.0
     tex_n = nt.nodes.new("ShaderNodeTexImage")
+    tex_n.name = "Normal"
     tex_n.image = normal
+    tex_n.location = (-500, -80)
     tex_r = nt.nodes.new("ShaderNodeTexImage")
-    tex_r.image = rough_img
+    tex_r.name = "Rough"
+    tex_r.image = rough
+    tex_r.location = (-500, -320)
+    nt.links.new(tex_a.outputs["Color"], bsdf.inputs["Base Color"])
     nt.links.new(tex_n.outputs["Color"], nmap.inputs["Color"])
     nt.links.new(nmap.outputs["Normal"], bsdf.inputs["Normal"])
     nt.links.new(tex_r.outputs["Color"], bsdf.inputs["Roughness"])
@@ -294,10 +354,17 @@ def make_material(name, color, rough, normal, rough_img, sheen=0.15):
     return m
 
 
-def assign_materials(mesh, rig, normal, rough_img):
-    glove = make_material("Glove", GLOVE, 0.58, normal, rough_img, 0.12)
-    palm = make_material("Palm", PALM, 0.82, normal, rough_img, 0.05)
-    sleeve = make_material("Sleeve", SLEEVE, 0.86, normal, rough_img, 0.35)
+def assign_materials(mesh, rig):
+    leather_a = load_tex("leather_albedo.jpg", True)
+    leather_n = load_tex("leather_normal.jpg", False)
+    leather_r = load_tex("leather_rough.jpg", False)
+    cloth_a = load_tex("hessian_albedo.jpg", True)
+    cloth_n = load_tex("hessian_normal.jpg", False)
+    cloth_r = load_tex("hessian_rough.jpg", False)
+    # Tints keep the v7 coyote glove and ranger sleeve. The scans are the detail, not the hue.
+    glove = make_material("Glove", tinted_copy(leather_a, (0.85, 0.72, 0.55), "glove-albedo"), leather_n, leather_r)
+    palm = make_material("Palm", tinted_copy(leather_a, (0.62, 0.50, 0.38), "palm-albedo"), leather_n, leather_r)
+    sleeve = make_material("Sleeve", tinted_copy(cloth_a, (0.55, 0.62, 0.42), "sleeve-albedo"), cloth_n, cloth_r)
     mesh.data.materials.clear()
     for m in (glove, palm, sleeve):
         mesh.data.materials.append(m)
@@ -330,7 +397,7 @@ def assign_materials(mesh, rig, normal, rough_img):
     for poly in mesh.data.polygons:
         for li in poly.loop_indices:
             co = mesh.data.vertices[mesh.data.loops[li].vertex_index].co
-            uv.data[li].uv = (co.x * 12.0, co.z * 12.0)
+            uv.data[li].uv = (co.x * 5.0, co.z * 5.0)
 
 
 def add_hem(rig, mesh):
@@ -404,10 +471,19 @@ class Solver:
         self.targets = {}
         self.poles = {}
         self.constraints = []
-        self.thumb_yaw = {"r": math.radians(55), "l": math.radians(30)}
+        self.extra_yaw = {}
+        self.finger_euler = {}
+        self.grip_euler = {}
+        self.mag_euler = {}
+        self.mag_wrist = Vector()
+        self.mag_pole = Vector()
+        self.mag_aim = (Vector((0, 0, -1)), Vector((1, 0, 0)))
+        self.mag_pole_angle = 0.0
+        self.grip_pole_angle = {"r": 0.0, "l": 0.0}
         self.wrist = {}
         self.pole = {}
-        self.pole_angle = {}
+        self.pole_angle = {"r": 0.0, "l": 0.0}
+        self.aim = {}
         rig.data.pose_position = "POSE"
         bpy.context.view_layer.objects.active = rig
         bpy.ops.object.mode_set(mode="POSE")
@@ -496,15 +572,194 @@ class Solver:
         return hand.rotation_quaternion.angle
 
     def set_curl(self, side, digit, amount):
+        custom = self.finger_euler.get((side, digit))
+        if custom:
+            for i in range(3):
+                pb = self.rig.pose.bones[f"{digit}_0{i + 1}_{side}"]
+                pb.rotation_mode = "XYZ"
+                e = custom[i].copy()
+                e.x *= amount
+                pb.rotation_euler = e
+            return
         sign = self.sign[(side, digit)]
         shape = CURL_SHAPE[digit]
         spread = SPREAD[digit] * sign
-        yaw = self.thumb_yaw.get(side, 0.0) if digit == "thumb" else 0.0
+        yaw = self.extra_yaw.get((side, digit), 0.0)
         for i in range(3):
             pb = self.rig.pose.bones[f"{digit}_0{i + 1}_{side}"]
             pb.rotation_mode = "XYZ"
-            z = yaw if digit == "thumb" and i == 0 else spread * (1 if i == 0 else 0)
+            z = yaw if i == 0 else 0.0
+            if digit != "thumb" and i == 0:
+                z = spread + yaw
             pb.rotation_euler = Euler((sign * shape[i] * amount, 0.0, z), "XYZ")
+
+    def aim_proximal(self, side, digit, target, outer=(0.9, 0.7)):
+        """Point the knuckle bone at `target`, then tuck the outer two joints toward the palm."""
+        pb = self.rig.pose.bones[f"{digit}_01_{side}"]
+        pb.rotation_mode = "XYZ"
+        pb.rotation_euler = Euler((0.0, 0.0, 0.0), "XYZ")
+        for i, ang in enumerate(outer):
+            child = self.rig.pose.bones[f"{digit}_0{i + 2}_{side}"]
+            child.rotation_mode = "XYZ"
+            child.rotation_euler = Euler((0.0, 0.0, 0.0), "XYZ")
+        bpy.context.view_layer.update()
+        head = Vector(pb.head)
+        direction = Vector(target) - head
+        if direction.length < 1e-4:
+            return
+        direction.normalize()
+        palm = (-self.rig.pose.bones[f"hand_{side}"].matrix.to_3x3().col[2]).normalized()
+        x_axis = direction.cross(palm)
+        if x_axis.length < 1e-4:
+            x_axis = direction.cross(Vector((1.0, 0.0, 0.0)))
+        x_axis.normalize()
+        # Curl-positive X should still move the tip toward the palm. Flip if it doesn't.
+        z_axis = x_axis.cross(direction).normalized()
+        if z_axis.dot(palm) > 0:
+            x_axis = -x_axis
+            z_axis = -z_axis
+        basis = Matrix.Identity(4)
+        basis.col[0] = Vector((x_axis.x, x_axis.y, x_axis.z, 0.0))
+        basis.col[1] = Vector((direction.x, direction.y, direction.z, 0.0))
+        basis.col[2] = Vector((z_axis.x, z_axis.y, z_axis.z, 0.0))
+        basis.translation = pb.matrix.translation.copy()
+        pb.matrix = basis
+        bpy.context.view_layer.update()
+        sign = self.sign[(side, digit)]
+        for i, ang in enumerate(outer):
+            child = self.rig.pose.bones[f"{digit}_0{i + 2}_{side}"]
+            child.rotation_euler = Euler((sign * ang, 0.0, 0.0), "XYZ")
+        bpy.context.view_layer.update()
+        stored = []
+        for i in range(3):
+            bone = self.rig.pose.bones[f"{digit}_0{i + 1}_{side}"]
+            bone.rotation_mode = "XYZ"
+            stored.append(bone.rotation_euler.copy())
+        self.finger_euler[(side, digit)] = stored
+        tip = self.tip_point(side, digit)
+        print(f"  point {side} {digit:7} tip {tuple(round(c, 3) for c in tip)} "
+              f"dist {(tip - Vector(target)).length * 1000:.0f} mm")
+
+    def orient_hand(self, side, y_axis, palm_normal):
+        """Point the palm at the gun. Bone +Y runs wrist to knuckles, -Z is the palm."""
+        pb = self.rig.pose.bones[f"hand_{side}"]
+        y = Vector(y_axis).normalized()
+        z = (-Vector(palm_normal)).normalized()
+        x = y.cross(z)
+        if x.length < 1e-5:
+            x = y.cross(Vector((1.0, 0.0, 0.0)))
+        x.normalize()
+        z = x.cross(y).normalized()
+        y = z.cross(x).normalized()
+        M = Matrix.Identity(4)
+        M.col[0] = Vector((x.x, x.y, x.z, 0.0))
+        M.col[1] = Vector((y.x, y.y, y.z, 0.0))
+        M.col[2] = Vector((z.x, z.y, z.z, 0.0))
+        # Keep the wrist where the arm IK put it. Armature object is identity.
+        M.translation = pb.matrix.translation.copy()
+        pb.matrix = M
+        bpy.context.view_layer.update()
+
+    def place_arm(self, side, wrist, elbow, y_axis, palm_normal):
+        self.set_arm(side, wrist, elbow, self.pole_angle[side])
+        bpy.context.view_layer.update()
+        achieved = bone_world_head(self.rig, f"hand_{side}")
+        err = (achieved - Vector(wrist)).length
+        if err > 0.025:
+            print(f"  IK short {side}: wanted {tuple(round(c, 3) for c in Vector(wrist))} "
+                  f"got {tuple(round(c, 3) for c in achieved)} ({err * 1000:.0f} mm)")
+        self.orient_hand(side, y_axis, palm_normal)
+
+    def _ortho(self, y_axis, palm_normal):
+        y = Vector(y_axis).normalized()
+        palm = Vector(palm_normal) - y * Vector(palm_normal).dot(y)
+        if palm.length < 1e-4:
+            palm = Vector((1.0, 0.0, 0.0)) - y * y.x
+        return y, palm.normalized()
+
+    def palm_centroid(self, side):
+        """World-space center of the palm surface (hand-weighted verts facing out of the palm)."""
+        mesh = bpy.data.objects["ArmsMesh"]
+        dg = bpy.context.evaluated_depsgraph_get()
+        ev = mesh.evaluated_get(dg)
+        evm = ev.to_mesh()
+        gi = mesh.vertex_groups[f"hand_{side}"].index
+        palm = -self.rig.pose.bones[f"hand_{side}"].matrix.to_3x3().col[2]
+        palm.normalize()
+        acc = Vector()
+        n = 0
+        for v in evm.vertices:
+            w = 0.0
+            for g in v.groups:
+                if g.group == gi:
+                    w = g.weight
+            if w < 0.4:
+                continue
+            wn = (mesh.matrix_world.to_3x3() @ v.normal).normalized()
+            if wn.dot(palm) < 0.45:
+                continue
+            acc += mesh.matrix_world @ v.co
+            n += 1
+        ev.to_mesh_clear()
+        if n < 12:
+            return None
+        return acc / n
+
+    def aim_elbow(self, side, wrist, elbow, y_axis, palm_normal):
+        """Pick the IK pole angle whose forearm points from the wrist toward `elbow`."""
+        desired = (Vector(elbow) - Vector(wrist)).normalized()
+        y, palm = self._ortho(y_axis, palm_normal)
+        best = (-2.0, 0)
+        for deg in range(-180, 180, 12):
+            self.pole_angle[side] = math.radians(deg)
+            self.place_arm(side, wrist, elbow, y, palm)
+            head = bone_world_head(self.rig, f"hand_{side}")
+            joint = bone_world_head(self.rig, f"lowerarm_{side}")
+            direction = (joint - head).normalized()
+            score = direction.dot(desired)
+            if score > best[0]:
+                best = (score, deg, direction.copy())
+        self.pole_angle[side] = math.radians(best[1])
+        print(f"  elbow {side} pole {best[1]}° dir {tuple(round(c, 2) for c in best[2])} "
+              f"want {tuple(round(c, 2) for c in desired)}")
+        return y, palm
+
+    def seat_palm(self, side, y_axis, palm_normal, wrist, elbow, anchor):
+        """Slide the wrist until the palm surface sits on the rifle near `anchor`."""
+        y, palm = self.aim_elbow(side, wrist, elbow, y_axis, palm_normal)
+        wrist = Vector(wrist)
+        elbow = Vector(elbow)
+        anchor = Vector(anchor)
+        for _ in range(7):
+            self.place_arm(side, wrist, elbow, y, palm)
+            center = self.palm_centroid(side)
+            if center is None:
+                print(f"  seat {side}: no palm surface")
+                break
+            local = self.rifle.matrix_world.inverted() @ center
+            ok, loc, normal, _idx = self.rifle.closest_point_on_mesh(local)
+            if not ok:
+                break
+            wloc = self.rifle.matrix_world @ loc
+            wn = (self.rifle.matrix_world.to_3x3() @ normal).normalized()
+            gap = (center - wloc).dot(wn)
+            if (wloc - anchor).length > 0.05:
+                delta = anchor - center
+            else:
+                delta = (wloc + wn * 0.003) - center
+            print(f"  seat {side} gap {gap * 1000:.1f} mm move {delta.length * 1000:.0f} mm "
+                  f"palm {tuple(round(c, 3) for c in center)}")
+            if delta.length < 0.004:
+                break
+            if delta.length > 0.035:
+                delta = delta.normalized() * 0.035
+            wrist += delta * 0.8
+            elbow += delta * 0.8
+        self.wrist[side] = wrist
+        self.pole[side] = elbow
+        self.aim[side] = (y.copy(), palm.copy())
+        self.place_arm(side, wrist, elbow, y, palm)
+        return wrist
 
     def fingertip_gap(self, side, digit):
         """Signed distance of the distal fingertip surface to the rifle. Positive is outside."""
@@ -523,7 +778,7 @@ class Solver:
         wn = (self.rifle.matrix_world.to_3x3() @ normal).normalized()
         return (point - wloc).dot(wn)
 
-    def fit_curl(self, side, digit, hi=1.35):
+    def fit_curl(self, side, digit, hi=1.7):
         lo = 0.0
         best = 0.0
         for _ in range(9):
@@ -566,40 +821,162 @@ class Solver:
         self.pole_angle[side] = angle
         return wrist
 
-    def pose_grip(self):
-        """Hip hold. Pole angles come from a contact search against rifle.glb: the right forearm
-        roll points the fingers forward so the index can lie toward the trigger, and the left
-        roll turns the palm up under the handguard. Curls then close onto the surface."""
-        self.wrist = {
-            "r": Vector((0.04, -0.13, -0.10)),
-            "l": Vector((-0.03, 0.22, -0.055)),
-        }
-        self.pole = {
-            "r": Vector((0.16, -0.22, -0.50)),
-            "l": Vector((-0.30, 0.10, -0.42)),
-        }
-        # Degrees found by sweeping pole_angle against closest-point gaps (see tools/blender).
-        self.pole_angle = {"r": math.radians(65), "l": math.radians(-25)}
-        for side in "lr":
-            self.set_arm(side, self.wrist[side], self.pole[side], self.pole_angle[side])
+    def tip_point(self, side, digit):
+        pb = self.rig.pose.bones[f"{digit}_03_{side}"]
+        direction = (pb.tail - pb.head)
+        if direction.length < 1e-6:
+            return Vector(pb.tail)
+        return Vector(pb.tail) + direction.normalized() * 0.009
+
+    def aim_digit(self, side, digit, target, curls):
+        """Pick a proximal yaw and a curl so the fingertip lands on `target`."""
+        # Keep the fingers in a fist. A large yaw twists them off the hand.
+        yaw_limit = 80 if digit == "thumb" else 35
+        best = (1e9, 0.9, 0.0)
+        for yaw_deg in range(-yaw_limit, yaw_limit + 1, 5):
+            self.extra_yaw[(side, digit)] = math.radians(yaw_deg)
+            for amount in curls:
+                self.set_curl(side, digit, amount)
+                bpy.context.view_layer.update()
+                dist = (self.tip_point(side, digit) - Vector(target)).length
+                # Prefer a closed finger when two curls land similarly close.
+                score = dist + max(0.0, 0.9 - amount) * 0.012
+                if score < best[0]:
+                    best = (score, amount, math.radians(yaw_deg))
+        self.extra_yaw[(side, digit)] = best[2]
+        self.set_curl(side, digit, best[1])
         bpy.context.view_layer.update()
+        print(f"  aim {side} {digit} curl {best[1]:.2f} yaw {math.degrees(best[2]):.0f} "
+              f"dist {(self.tip_point(side, digit) - Vector(target)).length * 1000:.0f} mm")
+        return best[1]
+
+    def pose_grip(self):
+        """FPS hold. Palms on the gun, forearms arriving from below the frame.
+
+        Blender axes: +X screen right, +Y toward the muzzle, +Z up.
+        The pistol grip is about x ±0.015, y -0.16..-0.07, z -0.19..-0.05.
+        The handguard is about x ±0.03, y 0.15..0.45, z -0.01..0.05.
+        The trigger is about (0, -0.03, -0.075).
+        """
+        # Right hand: knuckles run up the backstrap and a little toward the muzzle.
+        # Palm faces left-and-forward so the fingers curl around the front of the grip
+        # instead of sweeping off to the side. Elbow hint is down, out, and toward the camera.
+        # Palm faces the muzzle, into the back of the grip, so the fingers curl forward
+        # over the front instead of up the back of the hand. Knuckles run up the grip.
+        y_r = Vector((0.0, 0.08, 0.99))
+        palm_r = Vector((0.06, 0.98, 0.06))
+        wrist_r = Vector((0.02, -0.145, -0.145))
+        elbow_r = wrist_r + Vector((0.12, -0.04, -0.30))
+        self.seat_palm("r", y_r, palm_r, wrist_r, elbow_r, anchor=Vector((0.0, -0.155, -0.11)))
+        # Left: wrist under the near edge, knuckles across the handguard, palm up.
+        y_l = Vector((0.98, 0.08, 0.12))
+        palm_l = Vector((0.0, 0.0, 1.0))
+        wrist_l = Vector((-0.07, 0.27, -0.035))
+        elbow_l = wrist_l + Vector((-0.16, -0.04, -0.28))
+        self.seat_palm("l", y_l, palm_l, wrist_l, elbow_l, anchor=Vector((-0.01, 0.28, -0.006)))
+
+        # Point each knuckle at the gun, then tuck the outer joints. The stored eulers
+        # are what every later key replays, so the bake keeps this contact.
+        # Small outer-joint tuck. A large tuck was bending the tips back off the gun.
+        contacts = {
+            ("r", "middle"): (Vector((0.000, -0.072, -0.100)), (0.28, 0.18)),
+            ("r", "ring"): (Vector((-0.004, -0.078, -0.120)), (0.32, 0.20)),
+            ("r", "pinky"): (Vector((-0.006, -0.086, -0.140)), (0.35, 0.22)),
+            ("r", "index"): (Vector((0.000, -0.030, -0.072)), (0.06, 0.02)),
+            ("r", "thumb"): (Vector((-0.018, -0.115, -0.095)), (0.22, 0.12)),
+            ("l", "index"): (Vector((0.000, 0.25, 0.036)), (0.30, 0.18)),
+            ("l", "middle"): (Vector((0.004, 0.28, 0.040)), (0.34, 0.20)),
+            ("l", "ring"): (Vector((0.000, 0.31, 0.038)), (0.36, 0.22)),
+            ("l", "pinky"): (Vector((-0.006, 0.33, 0.032)), (0.38, 0.22)),
+            ("l", "thumb"): (Vector((-0.030, 0.28, 0.008)), (0.18, 0.10)),
+        }
         report = {}
+        for (side, digit), (target, outer) in contacts.items():
+            self.aim_proximal(side, digit, target, outer)
+            report[(side, digit)] = (1.0, 0.0)
+        bpy.context.view_layer.update()
+        for side in "lr":
+            head = bone_world_head(self.rig, f"hand_{side}")
+            palm = -self.rig.pose.bones[f"hand_{side}"].matrix.to_3x3().col[2]
+            elbow = bone_world_head(self.rig, f"lowerarm_{side}")
+            forearm = (elbow - head).normalized()
+            print(f"wrist {side} {tuple(round(c, 3) for c in head)} "
+                  f"palm {tuple(round(c, 2) for c in palm)} "
+                  f"forearm {tuple(round(c, 2) for c in forearm)}")
         for side in "lr":
             for digit in DIGITS:
-                if side == "r" and digit == "index":
-                    self.set_curl(side, digit, 0.42)
-                    bpy.context.view_layer.update()
-                    report[(side, digit)] = (0.42, self.fingertip_gap(side, digit))
-                else:
-                    report[(side, digit)] = self.fit_curl(side, digit)
-        for side in "lr":
-            ang = self.clamp_wrist(side)
-            head = bone_world_head(self.rig, f"hand_{side}")
-            print(f"wrist {side} bend {math.degrees(ang):.1f} deg at {tuple(round(c, 3) for c in head)}")
-        for (side, digit), (amt, gap) in sorted(report.items()):
-            print(f"  {side} {digit:7} curl {amt:.2f}  gap {gap * 1000:.1f} mm")
+                pb = self.rig.pose.bones[f"{digit}_01_{side}"]
+                direction = (pb.tail - pb.head).normalized()
+                tip = self.tip_point(side, digit)
+                print(f"  {side} {digit:7} dir {tuple(round(c, 2) for c in direction)} "
+                      f"tip {tuple(round(c, 3) for c in tip)}")
         self.grip_curl = {k: v[0] for k, v in report.items()}
+        self.pose_mag()
         return report
+
+    def pose_mag(self):
+        """Close the support hand on the seated magazine, then put the grip pose back."""
+        self.grip_euler = {k: [e.copy() for e in v] for k, v in self.finger_euler.items()}
+        self.grip_pole_angle = dict(self.pole_angle)
+        saved_wrist = self.wrist["l"].copy()
+        saved_pole = self.pole["l"].copy()
+        saved_aim = self.aim["l"]
+        wrist = Vector((-0.048, 0.075, -0.15))
+        elbow = wrist + Vector((-0.14, -0.05, -0.20))
+        self.seat_palm("l", Vector((0.0, 0.15, -1.0)), Vector((1.0, 0.0, 0.05)),
+                       wrist, elbow, anchor=Vector((-0.014, 0.09, -0.14)))
+        for digit in DIGITS:
+            self.finger_euler.pop(("l", digit), None)
+        mag_contacts = {
+            ("l", "middle"): (Vector((0.012, 0.09, -0.13)), (0.35, 0.22)),
+            ("l", "ring"): (Vector((0.012, 0.09, -0.16)), (0.38, 0.24)),
+            ("l", "pinky"): (Vector((0.010, 0.09, -0.185)), (0.40, 0.26)),
+            ("l", "index"): (Vector((0.012, 0.10, -0.11)), (0.18, 0.10)),
+            ("l", "thumb"): (Vector((0.000, 0.125, -0.12)), (0.18, 0.10)),
+        }
+        for (side, digit), (target, outer) in mag_contacts.items():
+            self.aim_proximal(side, digit, target, outer)
+        self.mag_euler = {("l", d): self.finger_euler[("l", d)] for d in DIGITS if ("l", d) in self.finger_euler}
+        self.mag_wrist = self.wrist["l"].copy()
+        self.mag_pole = self.pole["l"].copy()
+        self.mag_aim = self.aim["l"]
+        self.mag_pole_angle = self.pole_angle["l"]
+        self.wrist["l"] = saved_wrist
+        self.pole["l"] = saved_pole
+        self.aim["l"] = saved_aim
+        self.pole_angle["l"] = self.grip_pole_angle["l"]
+        self.finger_euler = {k: [e.copy() for e in v] for k, v in self.grip_euler.items()}
+        self.place_arm("l", self.wrist["l"], self.pole["l"], *self.aim["l"])
+        self.apply_curls({k: 1.0 for k in self.grip_curl})
+        bpy.context.view_layer.update()
+
+    def apply_hold(self, support_wrist=None, support_aim=None, support_curl=None, index_scale=1.0, on_mag=False):
+        """Rebuild the grip (or a support-hand variant) from the stored aims. Used by every key."""
+        saved_euler = self.finger_euler
+        saved_angle = self.pole_angle["l"]
+        if on_mag and self.mag_euler:
+            self.finger_euler = {k: [e.copy() for e in v] for k, v in self.grip_euler.items()}
+            for key, value in self.mag_euler.items():
+                self.finger_euler[key] = value
+            self.pole_angle["l"] = self.mag_pole_angle
+            wrist_l = support_wrist or self.mag_wrist
+            aim_l = self.mag_aim
+            elbow_l = self.mag_pole + (Vector(wrist_l) - self.mag_wrist)
+        else:
+            wrist_l = support_wrist or self.wrist["l"]
+            aim_l = support_aim or self.aim["l"]
+            elbow_l = self.pole["l"] + (Vector(wrist_l) - self.wrist["l"])
+        self.place_arm("r", self.wrist["r"], self.pole["r"], *self.aim["r"])
+        self.place_arm("l", wrist_l, elbow_l, *aim_l)
+        curls = dict(self.grip_curl)
+        curls[("r", "index")] = self.grip_curl[("r", "index")] * index_scale
+        if support_curl is not None and not on_mag:
+            for d in DIGITS:
+                curls[("l", d)] = support_curl
+        self.apply_curls(curls)
+        self.finger_euler = saved_euler
+        self.pole_angle["l"] = saved_angle
+        bpy.context.view_layer.update()
 
     def apply_curls(self, curls):
         for (side, digit), amt in curls.items():
@@ -681,6 +1058,215 @@ def bake_action(solver, name, samples):
     return action
 
 
+def _bone_frame(rig, name):
+    bone = rig.data.bones[name]
+    head = rig.matrix_world @ bone.head_local
+    tail = rig.matrix_world @ bone.tail_local
+    y_axis = (tail - head).normalized()
+    z_axis = (rig.matrix_world.to_3x3() @ bone.matrix_local.to_3x3().col[2]).normalized()
+    return head, tail, y_axis, z_axis
+
+
+def _weighted_part(kind, location, rotation, scale, bone, material):
+    bpy.ops.object.select_all(action="DESELECT")
+    if kind == "pad":
+        bpy.ops.mesh.primitive_uv_sphere_add(segments=16, ring_count=10, radius=1.0, location=location)
+    elif kind == "box":
+        bpy.ops.mesh.primitive_cube_add(size=1.0, location=location)
+    else:
+        bpy.ops.mesh.primitive_torus_add(
+            major_radius=1.0, minor_radius=0.07, major_segments=28, minor_segments=6, location=location,
+        )
+    obj = bpy.context.view_layer.objects.active
+    obj.rotation_euler = rotation
+    obj.scale = scale
+    bpy.ops.object.transform_apply(location=False, rotation=True, scale=True)
+    group = obj.vertex_groups.new(name=bone)
+    group.add(list(range(len(obj.data.vertices))), 1.0, "REPLACE")
+    obj.data.materials.append(material)
+    if not obj.data.uv_layers:
+        obj.data.uv_layers.new(name="UVMap")
+    else:
+        obj.data.uv_layers[0].name = "UVMap"
+    uv = obj.data.uv_layers.active
+    for poly in obj.data.polygons:
+        poly.use_smooth = True
+        for li in poly.loop_indices:
+            co = obj.data.vertices[obj.data.loops[li].vertex_index].co
+            uv.data[li].uv = (co.x * 5.0, co.z * 5.0)
+    return obj
+
+
+def add_glove_shell(mesh, rig):
+    """Knuckle pads, finger panels, a wrist strap and a sleeve cuff, skinned to the same bones.
+
+    These sit on the MakeHuman hand (the glove body) instead of replacing it. A second
+    solidified copy of the whole hand z-fights the skin, so the shell is the hardware
+    a tactical glove actually has.
+    """
+    glove = mesh.data.materials[0]
+    sleeve = mesh.data.materials[2]
+    parts = []
+    for side in "lr":
+        head, tail, y_axis, z_axis = _bone_frame(rig, f"hand_{side}")
+        # +Z is the back of the hand (the palm is -Z). The pad sits on the knuckles.
+        back = z_axis
+        pad_at = head + y_axis * 0.055 + back * 0.012
+        pad_rot = Vector((0.0, 0.0, 1.0)).rotation_difference(back).to_euler()
+        parts.append(_weighted_part("pad", pad_at, pad_rot, (0.026, 0.016, 0.005), f"hand_{side}", glove))
+        # lowerarm +Y runs elbow -> wrist, so toward the elbow is the opposite direction.
+        # Bands circle that axis. The previous sign put them on the gun.
+        _lh, _lt, toward_wrist, _lz = _bone_frame(rig, f"lowerarm_{side}")
+        toward_elbow = -toward_wrist
+        band_rot = Vector((0.0, 0.0, 1.0)).rotation_difference(toward_elbow).to_euler()
+        parts.append(_weighted_part("strap", head + toward_elbow * 0.02, band_rot, (0.030, 0.030, 0.030), f"hand_{side}", glove))
+        parts.append(_weighted_part("box", head + toward_elbow * 0.02 + back * 0.018, band_rot, (0.012, 0.018, 0.003), f"hand_{side}", glove))
+        parts.append(_weighted_part("strap", head + toward_elbow * 0.085, band_rot, (0.036, 0.036, 0.036), f"lowerarm_{side}", sleeve))
+        for digit in ("index", "middle", "ring", "pinky"):
+            bone = f"{digit}_01_{side}"
+            f_head, f_tail, f_y, f_z = _bone_frame(rig, bone)
+            mid = (f_head + f_tail) * 0.5 + f_z * 0.006
+            length = (f_tail - f_head).length
+            panel_rot = Vector((0.0, 1.0, 0.0)).rotation_difference(f_y).to_euler()
+            parts.append(_weighted_part(
+                "box", mid, panel_rot, (0.011, max(length * 0.72, 0.012), 0.0035), bone, glove,
+            ))
+    bpy.ops.object.select_all(action="DESELECT")
+    for part in parts:
+        part.select_set(True)
+    mesh.select_set(True)
+    bpy.context.view_layer.objects.active = mesh
+    bpy.ops.object.join()
+    bpy.ops.object.shade_smooth()
+    print(f"glove shell joined: {len(mesh.data.vertices)} verts")
+
+
+def bake_glove_detail(mesh):
+    """Displace a high-poly copy (knuckle bulges, joint creases) and bake normal + AO.
+
+    The leather scan stays in the material. The bake adds the creases and the contact
+    shadow the scan does not have. Failure leaves the CC0 maps in place.
+    """
+    try:
+        high = mesh.copy()
+        high.data = mesh.data.copy()
+        high.name = "ArmsHigh"
+        bpy.context.scene.collection.objects.link(high)
+        # Crease the finger joints and raise the knuckles on the high poly only.
+        for bone in bpy.data.objects["Arms"].data.bones:
+            if not any(bone.name.startswith(p) for p in ("index_", "middle_", "ring_", "pinky_", "thumb_", "hand_")):
+                continue
+            joint = bpy.data.objects["Arms"].matrix_world @ bone.head_local
+            back = (bpy.data.objects["Arms"].matrix_world.to_3x3() @ bone.matrix_local.to_3x3().col[2]).normalized()
+            for vert in high.data.vertices:
+                delta = vert.co - joint
+                dist = delta.length
+                if dist > 0.008 or dist < 1e-5:
+                    continue
+                falloff = 1.0 - dist / 0.008
+                if bone.name.startswith("hand_"):
+                    if delta.normalized().dot(back) > 0.2:
+                        vert.co += back * 0.0014 * falloff
+                else:
+                    vert.co -= delta.normalized() * 0.0011 * falloff
+        sub = high.modifiers.new("HiSub", "SUBSURF")
+        sub.levels = 1
+        sub.render_levels = 1
+        normal_img = bpy.data.images.new("glove-normal-bake", 1024, 1024, alpha=False)
+        normal_img.colorspace_settings.name = "Non-Color"
+        ao_img = bpy.data.images.new("glove-ao-bake", 1024, 1024, alpha=False)
+        ao_img.colorspace_settings.name = "Non-Color"
+        for image, bake_type in ((normal_img, "NORMAL"), (ao_img, "AO")):
+            for mat in mesh.data.materials:
+                nt = mat.node_tree
+                node = nt.nodes.new("ShaderNodeTexImage")
+                node.image = image
+                node.name = f"bake-{bake_type}"
+                node.select = True
+                nt.nodes.active = node
+            bpy.ops.object.select_all(action="DESELECT")
+            high.select_set(True)
+            mesh.select_set(True)
+            bpy.context.view_layer.objects.active = mesh
+            scene = bpy.context.scene
+            scene.render.engine = "CYCLES"
+            scene.cycles.samples = 8
+            scene.cycles.device = "CPU"
+            scene.render.bake.use_selected_to_active = True
+            scene.render.bake.cage_extrusion = 0.01
+            scene.render.bake.margin = 6
+            if bake_type == "NORMAL":
+                scene.render.bake.normal_space = "TANGENT"
+            bpy.ops.object.bake(type=bake_type)
+            print(f"baked {bake_type}")
+        normal_img.pack()
+        ao_img.pack()
+        _composite_bakes(mesh, normal_img, ao_img)
+        bpy.data.objects.remove(high, do_unlink=True)
+    except Exception as exc:
+        print(f"bake skipped: {exc}")
+
+
+def _composite_bakes(mesh, normal_img, ao_img):
+    """Fold the bakes into the existing albedo and normal images so glTF keeps a simple tree."""
+    # One combined normal per source image (glove leather, sleeve hessian).
+    combined = {}
+    shaded = {}
+    for mat in mesh.data.materials:
+        albedo_node = mat.node_tree.nodes["Albedo"]
+        normal_node = mat.node_tree.nodes["Normal"]
+        src_n = normal_node.image
+        src_a = albedo_node.image
+        if src_n.name not in combined:
+            combined[src_n.name] = _overlay_normal(src_n, normal_img)
+        if src_a.name not in shaded:
+            shaded[src_a.name] = _multiply_ao(src_a, ao_img)
+        normal_node.image = combined[src_n.name]
+        albedo_node.image = shaded[src_a.name]
+        # Drop the temporary bake target nodes so the exporter sees one normal.
+        for node in list(mat.node_tree.nodes):
+            if node.name.startswith("bake-"):
+                mat.node_tree.nodes.remove(node)
+
+
+def _overlay_normal(leather, baked):
+    width, height = leather.size
+    base = list(leather.pixels)
+    detail = list(baked.pixels)
+    out = [0.0] * len(base)
+    for i in range(0, len(base), 4):
+        x = base[i] + detail[i] - 0.5
+        y = base[i + 1] + detail[i + 1] - 0.5
+        z = base[i + 2] * detail[i + 2]
+        length = math.sqrt(x * x + y * y + z * z) or 1.0
+        out[i] = x / length * 0.5 + 0.5
+        out[i + 1] = y / length * 0.5 + 0.5
+        out[i + 2] = z / length * 0.5 + 0.5
+        out[i + 3] = 1.0
+    image = bpy.data.images.new(f"{leather.name}-detail", width, height, alpha=False)
+    image.colorspace_settings.name = "Non-Color"
+    image.pixels.foreach_set(out)
+    image.pack()
+    return image
+
+
+def _multiply_ao(albedo, ao):
+    base = list(albedo.pixels)
+    shadow = list(ao.pixels)
+    out = [0.0] * len(base)
+    for i in range(0, len(base), 4):
+        shade = 0.55 + 0.45 * shadow[i]
+        out[i] = base[i] * shade
+        out[i + 1] = base[i + 1] * shade
+        out[i + 2] = base[i + 2] * shade
+        out[i + 3] = 1.0
+    image = bpy.data.images.new(f"{albedo.name}-ao", albedo.size[0], albedo.size[1], alpha=False)
+    image.colorspace_settings.name = "sRGB"
+    image.pixels.foreach_set(out)
+    image.pack()
+    return image
+
+
 def grip_state(solver):
     def setup():
         solver.pose_grip()
@@ -699,8 +1285,9 @@ def main():
     add_mag_bone(rig)
     cut_to_forearms(mesh, rig)
     subdivide_and_smooth(mesh)
-    normal, rough = leather_textures()
-    assign_materials(mesh, rig, normal, rough)
+    assign_materials(mesh, rig)
+    add_glove_shell(mesh, rig)
+    bake_glove_detail(mesh)
     rings = []
     rifle = import_rifle()
     solver = Solver(rig, rifle)
@@ -715,24 +1302,20 @@ def main():
     scene.render.fps = FPS
     scene.frame_start = 1
 
-    def at_grip(mag=Vector((0.0, 0.075, -0.09)), tilt=0.0, index_scale=1.0, support_curl=None, support_wrist=None):
+    # Support hand closed on the magazine: palm into the mag, fingers curled around it.
+    # Left of the seated mag, knuckles down the body, palm into the left face so the
+    # fingers close around it. The mag origin is the well lip; the body hangs below it.
+    MAG_WRIST = Vector((-0.05, 0.07, -0.15))
+    MAG_AIM = (Vector((0.1, 0.2, -0.97)), Vector((1.0, 0.0, 0.05)))
+
+    def at_grip(mag=Vector((0.0, 0.075, -0.09)), tilt=0.0, index_scale=1.0, support_curl=None, support_wrist=None, on_mag=False):
         def setup():
-            solver.set_arm("r", solver.wrist["r"], solver.pole["r"], solver.pole_angle["r"])
-            wrist_l = support_wrist or solver.wrist["l"]
-            solver.set_arm("l", wrist_l, solver.pole["l"], solver.pole_angle["l"])
-            # Pole angle is already the one that laid the palm on the gun. Don't search again.
-            for side in "lr":
-                solver.rig.pose.bones[f"hand_{side}"].rotation_quaternion = Quaternion()
-            curls = dict(closed)
-            curls[("r", "index")] = closed[("r", "index")] * index_scale
-            if support_curl is not None:
-                for d in DIGITS:
-                    curls[("l", d)] = support_curl
-            solver.apply_curls(curls)
-            for side in "lr":
-                solver.clamp_wrist(side)
+            if on_mag:
+                solver.apply_hold(support_wrist=support_wrist or solver.mag_wrist, on_mag=True, index_scale=index_scale)
+            else:
+                solver.apply_hold(support_wrist=support_wrist, support_curl=support_curl, index_scale=index_scale)
             solver.set_mag(mag)
-            solver.rig.rotation_euler = Euler((0.20 * tilt, 0.04 * tilt, -0.26 * tilt), "XYZ")
+            solver.rig.rotation_euler = Euler((0.12 * tilt, 0.02 * tilt, -0.18 * tilt), "XYZ")
         return setup
 
     # --- idle: the grip, plus a slow breath on the support wrist -----------------------
@@ -830,7 +1413,13 @@ def main():
                 k = (wrist, curl, mag, tilt)
                 break
         wrist, curl, mag, tilt = k
-        return at_grip(mag=mag, tilt=tilt, support_curl=curl, support_wrist=wrist)
+        # While the support hand owns the magazine, ignore the travel offset and close on the mag.
+        holding = (0.15 <= frac <= 0.70) if kind != "empty" else (0.10 <= frac <= 0.58)
+        if holding:
+            pull = smooth(clamp((frac - (0.15 if kind != "empty" else 0.10)) / 0.18, 0, 1))
+            mag_wrist = solver.mag_wrist + Vector((0.0, 0.0, -0.10)) * pull
+            return at_grip(mag=mag, tilt=tilt, on_mag=True, support_wrist=mag_wrist, support_curl=max(curl, 0.9))
+        return at_grip(mag=mag, tilt=tilt, support_curl=curl, support_wrist=solver.wrist["l"] + wrist)
 
     def reload_samples(duration, kind):
         n = max(2, round(duration * FPS))
@@ -855,31 +1444,30 @@ def main():
 
     # ADS: a firmer support hand, index a touch straighter. One held pose.
     actions["ads"] = bake_action(solver, "ads", [
-        (1, at_grip(index_scale=0.85, support_wrist=Vector((-0.04, 0.33, -0.07)))),
-        (4, at_grip(index_scale=0.85, support_wrist=Vector((-0.04, 0.33, -0.07)))),
+        (1, at_grip(index_scale=0.85, support_wrist=solver.wrist["l"] + Vector((0.0, 0.015, 0.0)))),
+        (4, at_grip(index_scale=0.85, support_wrist=solver.wrist["l"] + Vector((0.0, 0.015, 0.0)))),
     ])
 
     # Draw: both hands rise from below the frame into the grip.
     draw_n = round(0.6 * FPS)
 
     def draw_samples():
-        low_r = Vector((0.10, -0.05, -0.48))
-        low_l = Vector((-0.12, 0.05, -0.48))
+        # Rise from below into the solved grip. The hand orientation stays the grip's,
+        # so the draw never shows a bare forearm tube.
+        low_r = solver.wrist["r"] + Vector((0.04, 0.02, -0.26))
+        low_l = solver.wrist["l"] + Vector((-0.04, -0.06, -0.26))
         keys = []
-        for frac, curl in ((0.0, 0.2), (0.45, 0.35), (0.75, 0.8), (1.0, 1.0)):
+        for frac, curl in ((0.0, 0.25), (0.45, 0.45), (0.75, 0.8), (1.0, 1.0)):
             frame = max(1, round(frac * (draw_n - 1)) + 1)
             t = smooth(frac)
-            def setup(t=t, curl=curl, frac=frac):
-                solver.set_arm("r", low_r.lerp(solver.wrist["r"], t), solver.pole["r"], solver.pole_angle["r"])
-                solver.set_arm("l", low_l.lerp(solver.wrist["l"], t), solver.pole["l"], solver.pole_angle["l"])
-                for side in "lr":
-                    solver.rig.pose.bones[f"hand_{side}"].rotation_quaternion = Quaternion()
-                curls = {k: closed[k] * curl for k in closed}
-                solver.apply_curls(curls)
-                for side in "lr":
-                    solver.clamp_wrist(side)
+            def setup(t=t, curl=curl):
+                rw = low_r.lerp(solver.wrist["r"], t)
+                lw = low_l.lerp(solver.wrist["l"], t)
+                solver.place_arm("r", rw, solver.pole["r"] + (rw - solver.wrist["r"]), *solver.aim["r"])
+                solver.place_arm("l", lw, solver.pole["l"] + (lw - solver.wrist["l"]), *solver.aim["l"])
+                solver.apply_curls({k: closed[k] * curl for k in closed})
                 solver.set_mag(Vector((0.0, 0.075, -0.09)))
-                solver.rig.rotation_euler = Euler((0.15 * (1 - t), 0, 0.2 * (1 - t)), "XYZ")
+                solver.rig.rotation_euler = Euler((0.12 * (1 - t), 0, 0.12 * (1 - t)), "XYZ")
             keys.append((frame, setup))
         return keys
 
@@ -923,7 +1511,8 @@ def export_glb(rig, mesh, rings, rifle):
         export_lights=False,
         export_cameras=False,
         export_materials="EXPORT",
-        export_image_format="AUTO",
+        export_image_format="JPEG",
+        export_jpeg_quality=78,
     )
 
 
@@ -931,14 +1520,17 @@ def render_previews(rig, rifle):
     scene = bpy.context.scene
     rifle.hide_render = False
     rifle.hide_set(False)
-    try:
-        scene.render.engine = "BLENDER_EEVEE_NEXT"
-        scene.eevee.taa_render_samples = 16
-    except Exception:
-        scene.render.engine = "CYCLES"
-        scene.cycles.samples = 16
-        scene.cycles.use_denoising = True
-        scene.cycles.device = "CPU"
+    scene.render.engine = "CYCLES"
+    scene.cycles.samples = 16
+    scene.cycles.use_denoising = True
+    scene.cycles.device = "CPU"
+    for mat in rifle.data.materials:
+        if mat and mat.use_nodes:
+            bsdf = mat.node_tree.nodes.get("Principled BSDF")
+            if bsdf:
+                bsdf.inputs["Base Color"].default_value = (0.12, 0.12, 0.12, 1)
+                bsdf.inputs["Roughness"].default_value = 0.55
+                bsdf.inputs["Metallic"].default_value = 0.0
     scene.render.resolution_x = 960
     scene.render.resolution_y = 540
     scene.render.film_transparent = False
@@ -955,8 +1547,8 @@ def render_previews(rig, rifle):
     sun.data.color = (1.0, 0.9, 0.75)
     sun.rotation_euler = Euler((0.7, 0.2, -0.8), "XYZ")
     # Game viewmodel camera: gun at the hip, camera at the origin looking down -Z (glTF).
-    pos = Vector((0.18, -0.098, -0.5))
-    rot = Euler((0.07, 0.15, 0.12), "XYZ").to_matrix().to_4x4()
+    pos = Vector((0.05, 0.055, -0.32))
+    rot = Euler((0.05, 0.32, 0.06), "XYZ").to_matrix().to_4x4()
     M = Matrix.Translation(pos) @ rot
     inv = M.inverted()
     eye_g = inv @ Vector((0, 0, 0))
@@ -968,7 +1560,10 @@ def render_previews(rig, rifle):
     eye = to_b(eye_g)
     target = to_b(eye_g + fwd_g)
     cam_data = bpy.data.cameras.new("VmCam")
-    cam_data.lens = 36
+    # Match the viewmodel's vertical FOV (46 deg) on a 24 mm tall sensor.
+    cam_data.sensor_fit = "VERTICAL"
+    cam_data.sensor_height = 24
+    cam_data.lens = 12.0 / math.tan(math.radians(50 / 2))
     cam = bpy.data.objects.new("VmCam", cam_data)
     bpy.context.scene.collection.objects.link(cam)
     scene.camera = cam
@@ -995,9 +1590,9 @@ def render_previews(rig, rifle):
     scene.frame_set(1)
     rig.animation_data.action = bpy.data.actions["idle"]
     bpy.context.view_layer.update()
-    wrist = rig.matrix_world @ rig.pose.bones["lowerarm_l"].tail
+    wrist = rig.matrix_world @ rig.pose.bones["hand_r"].head
     shoot("idle", 1, os.path.join(PREVIEW_DIR, "wrist.png"),
-          eye_v=wrist + Vector((-0.02, -0.12, 0.05)), target_v=wrist)
+          eye_v=wrist + Vector((0.14, -0.16, 0.05)), target_v=wrist + Vector((-0.01, 0.03, 0.02)))
 
 
 if __name__ == "__main__":

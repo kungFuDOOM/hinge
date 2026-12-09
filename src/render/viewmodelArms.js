@@ -42,18 +42,15 @@ export class ViewmodelArms {
         const mats = Array.isArray(o.material) ? o.material : [o.material];
         for (const m of mats) {
           if (!m) continue;
-          // Drop the exported sheen (it comes out white) and the roughness map (a bad G channel
-          // was driving roughness to 0, so the leather read as chrome).
+          // Sheen exports white and turns the leather into chrome. The color, normal and
+          // roughness are the CC0 maps packed in the glTF (leather grain, hessian weave,
+          // baked creases and AO). Leave those maps on.
           m.sheen = 0;
           if (m.sheenColor) m.sheenColor.set(0x000000);
           m.metalness = 0;
-          m.roughnessMap = null;
-          m.normalMap = null;
-          m.roughness = m.name === 'Sleeve' ? 0.88 : m.name === 'Palm' ? 0.8 : 0.58;
-          m.envMapIntensity = 0.25;
-          if (m.name === 'Sleeve') m.color.set(0x4a5340);
-          else if (m.name === 'Palm') m.color.set(0x3d342a);
-          else m.color.set(0x2a241c);
+          m.envMapIntensity = 0.4;
+          if (m.normalMap) m.normalScale.set(1.05, 1.05);
+          if (!m.roughnessMap) m.roughness = m.name === 'Sleeve' ? 0.9 : 0.62;
         }
       }
     });
