@@ -21,7 +21,7 @@ export { STRIP };
  */
 const HIP_FALLBACK = new THREE.Vector3(0.18, -0.147, -0.67);
 const HIP_ROT_FALLBACK = [0, 0.055, 0];
-const HIP_ANIM = new THREE.Vector3(0.2, -0.06, -0.52);
+const HIP_ANIM = new THREE.Vector3(0.170, -0.068, -0.54);
 const SIGHT = new THREE.Vector3(0, -0.0975, -0.34);
 const MAG_AT = new THREE.Vector3(0, -0.09, -0.075);
 

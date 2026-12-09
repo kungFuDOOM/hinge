@@ -42,8 +42,8 @@ C_GLTF = Matrix((
 C_GLTF_INV = C_GLTF.inverted()
 
 # Viewmodel placements from src/render/viewmodel.js (Three.js camera space)
-HIP_POS_3 = (0.2, -0.06, -0.52)
-HIP_ROT_3 = (0.15, 0.3, 0.3)  # Three.js intrinsic XYZ
+HIP_POS_3 = (0.170, -0.068, -0.54)
+HIP_ROT_3 = (0.08, 0.21, 0.11)  # Three.js intrinsic XYZ
 SIGHT_POS_3 = (0.0, -0.0975, -0.34)
 MAG_AT_BL = Vector((0.0, 0.075, -0.09))
 
@@ -52,11 +52,11 @@ ROOT_POS_3 = (0.0, -1.50, 0.0)
 ROOT_QUAT_3 = Quaternion((0.0, 1.0, 0.0), math.pi)
 
 # Default shoulder / elbow hints in Blender camera space
-SH_R_HIP = Vector((0.25, 0.04, -0.24))
-EL_R_HIP = Vector((0.36, 0.25, -0.36))
+SH_R_HIP = Vector((0.30, 0.00, -0.38))
+EL_R_HIP = Vector((0.42, 0.12, -0.60))
 # Lower left shoulder slightly so sleeve top flare stays completely offscreen
-SH_L_HIP = Vector((-0.19, 0.24, -0.58))
-EL_L_HIP = Vector((-0.06, 0.43, -0.42))
+SH_L_HIP = Vector((-0.24, 0.22, -0.70))
+EL_L_HIP = Vector((-0.18, 0.38, -0.50))
 
 
 def three_to_bone_pose_matrix(pos3, rot3_xyz=(0.0, 0.0, 0.0)):
@@ -338,69 +338,69 @@ def set_weapon_from_three(arm_obj, pos3, rot3_xyz=(0.0, 0.0, 0.0), mag_local_pos
 # Gun-space and Mag-space grip presets
 # ---------------------------------------------------------------------------
 RIGHT_HOLD = {
-    'wrist': Vector((0.058, -0.187, -0.046)),
-    'fingers': Vector((-0.03, 0.85, -0.52)).normalized(),
-    'dorsal': Vector((0.92, -0.24, 0.30)).normalized(),
+    'wrist': Vector((0.073, -0.174, -0.072)),
+    'fingers': Vector((-0.10, 0.95, -0.28)).normalized(),
+    'dorsal': Vector((0.54, -0.56, 0.63)).normalized(),
     'curls': {
-        'index': (-14.0, 4.0, 2.0),      # straight along receiver above trigger guard
-        'middle': (18.0, 32.0, 18.0),
-        'ring': (18.0, 32.0, 18.0),
-        'pinky': (16.0, 30.0, 18.0),
-        'thumb': (-28.0, 12.0, 16.0),
+        'index': (-24.0, -10.0, -8.0),    # straight along right receiver above trigger guard
+        'middle': (46.0, 74.0, 52.0),
+        'ring': (48.0, 76.0, 54.0),
+        'pinky': (46.0, 74.0, 52.0),
+        'thumb': (-20.0, 8.0, 10.0),
     },
     'splays': {
-        'index': (2.0, 0.0, 0.0),
-        'thumb': (-56.0, 0.0, 0.0),
+        'index': (28.0, 0.0, 0.0),
+        'thumb': (-38.0, 0.0, 0.0),
     },
 }
 
 LEFT_HOLD = {
-    'wrist': Vector((-0.051, 0.172, -0.015)),
-    'fingers': Vector((0.55, 0.60, -0.58)).normalized(),
-    'dorsal': Vector((-0.86, -0.10, 0.50)).normalized(),
+    'wrist': Vector((-0.060, 0.168, -0.062)),
+    'fingers': Vector((0.00, 0.76, 0.65)).normalized(),
+    'dorsal': Vector((-0.74, -0.45, 0.50)).normalized(),
     'curls': {
-        'index': (58.0, 76.0, 44.0),
-        'middle': (62.0, 80.0, 46.0),
-        'ring': (64.0, 82.0, 48.0),
-        'pinky': (64.0, 80.0, 46.0),
-        'thumb': (4.0, 16.0, 14.0),
+        'index': (6.0, 24.0, 16.0),
+        'middle': (20.0, 40.0, 28.0),
+        'ring': (26.0, 46.0, 32.0),
+        'pinky': (30.0, 48.0, 32.0),
+        'thumb': (-32.0, -6.0, -2.0),
     },
     'splays': {
-        'index': (-4.0, 0.0, 0.0),
-        'thumb': (-26.0, 0.0, 0.0),
+        'index': (-3.0, 0.0, 0.0),
+        'thumb': (14.0, 0.0, 0.0),
     },
 }
 
 # Left hand gripping a magazine (in Mag-origin local space, where Mag origin is at MagAt!)
 # Mag extends from x=[-0.016,+0.016], y=[-0.035,+0.072], z=[-0.162,+0.074]
 LEFT_MAG_GRIP = {
-    'wrist': Vector((-0.075, -0.002, -0.106)),
+    'wrist': Vector((-0.082, -0.002, -0.108)),
     'fingers': Vector((0.35, 0.90, -0.25)).normalized(),
     'dorsal': Vector((-0.90, 0.28, -0.34)).normalized(),
     'curls': {
-        'index': (54.0, 72.0, 42.0),
-        'middle': (56.0, 74.0, 42.0),
-        'ring': (56.0, 74.0, 42.0),
-        'pinky': (46.0, 60.0, 32.0),
-        'thumb': (-10.0, 14.0, 12.0),
+        'index': (48.0, 66.0, 38.0),
+        'middle': (50.0, 68.0, 38.0),
+        'ring': (50.0, 68.0, 38.0),
+        'pinky': (42.0, 56.0, 28.0),
+        'thumb': (-16.0, 8.0, 8.0),
     },
     'splays': {
         'index': (-4.0, 0.0, 0.0),
-        'thumb': (-28.0, 0.0, 0.0),
+        'thumb': (-22.0, 0.0, 0.0),
     },
 }
 
 # Open hand below mag base (z=-0.252 in rifle coords) for the mag-slap beat
 LEFT_MAG_SLAP = {
-    'wrist': Vector((-0.030, 0.018, -0.304)),
-    'fingers': Vector((0.25, 0.95, 0.16)).normalized(),
+    'wrist': Vector((-0.056, 0.012, -0.332)),
+    'fingers': Vector((0.20, 0.96, 0.16)).normalized(),
     'dorsal': Vector((-0.25, 0.15, -0.95)).normalized(),
     'curls': {
-        'index': (8.0, 10.0, 6.0),
-        'middle': (10.0, 12.0, 6.0),
-        'ring': (12.0, 14.0, 8.0),
-        'pinky': (14.0, 16.0, 8.0),
-        'thumb': (4.0, 10.0, 6.0),
+        'index': (4.0, 6.0, 4.0),
+        'middle': (6.0, 8.0, 4.0),
+        'ring': (8.0, 10.0, 6.0),
+        'pinky': (10.0, 12.0, 6.0),
+        'thumb': (4.0, 8.0, 4.0),
     },
     'splays': {
         'index': (-2.0, 0.0, 0.0),
@@ -410,19 +410,19 @@ LEFT_MAG_SLAP = {
 
 # Left hand hooking the charging handle latch on left side of upper (x=-0.029, y=-0.16..-0.12, z=0.035)
 LEFT_CHARGE_GRIP = {
-    'wrist': Vector((-0.122, -0.228, 0.044)),
-    'fingers': Vector((0.22, 0.96, -0.18)).normalized(),
+    'wrist': Vector((-0.129, -0.228, 0.044)),
+    'fingers': Vector((0.20, 0.96, -0.18)).normalized(),
     'dorsal': Vector((-0.88, 0.16, 0.45)).normalized(),
     'curls': {
-        'index': (52.0, 70.0, 40.0),
-        'middle': (58.0, 76.0, 44.0),
-        'ring': (64.0, 80.0, 46.0),
-        'pinky': (66.0, 78.0, 46.0),
-        'thumb': (12.0, 22.0, 16.0),
+        'index': (48.0, 66.0, 38.0),
+        'middle': (54.0, 72.0, 42.0),
+        'ring': (60.0, 76.0, 44.0),
+        'pinky': (62.0, 74.0, 44.0),
+        'thumb': (4.0, 14.0, 12.0),
     },
     'splays': {
         'index': (-6.0, 0.0, 0.0),
-        'thumb': (-16.0, 0.0, 0.0),
+        'thumb': (-10.0, 0.0, 0.0),
     },
 }
 
@@ -638,23 +638,25 @@ def author_idle(arm_obj, lengths):
         set_weapon_from_three(arm_obj, pos3, rot3)
         m_w = bone_pose_to_world_rifle(arm_obj.matrix_world @ arm_obj.pose.bones['weapon'].matrix)
 
-        # Subtle finger micro-motion & grip re-settle
+        # Subtle finger micro-motion & grip re-settle (relative to RIGHT_HOLD / LEFT_HOLD)
         micro = 1.5 * math.sin(ph + 0.8) + 0.8 * math.sin(2.0 * ph)
+        rc = RIGHT_HOLD['curls']
+        lc = LEFT_HOLD['curls']
         r_grip = {
             **RIGHT_HOLD,
             'curls': {
-                **RIGHT_HOLD['curls'],
-                'index': (-14.0 + micro * 0.6, 4.0 + micro * 0.5, 2.0),
-                'middle': (26.0 + micro, 46.0 + micro * 0.8, 28.0),
-                'ring': (26.0 - micro * 0.5, 46.0, 28.0),
+                **rc,
+                'index': (rc['index'][0] + micro * 0.5, rc['index'][1] + micro * 0.4, rc['index'][2]),
+                'middle': (rc['middle'][0] + micro, rc['middle'][1] + micro * 0.8, rc['middle'][2]),
+                'ring': (rc['ring'][0] - micro * 0.5, rc['ring'][1], rc['ring'][2]),
             },
         }
         l_grip = {
             **LEFT_HOLD,
             'curls': {
-                **LEFT_HOLD['curls'],
-                'index': (60.0 - micro * 0.6, 78.0, 46.0),
-                'thumb': (6.0 + micro * 0.8, 18.0, 16.0),
+                **lc,
+                'index': (lc['index'][0] - micro * 0.6, lc['index'][1], lc['index'][2]),
+                'thumb': (lc['thumb'][0] + micro * 0.8, lc['thumb'][1], lc['thumb'][2]),
             },
         }
         el_l = EL_L_HIP + Vector((0.0, 0.0, 0.004 * b1))
@@ -718,7 +720,7 @@ def author_reload_tactical(arm_obj, lengths):
     # Key beats as (progress, weapon_pos3, weapon_rot3, l_mode, mag_loc3, mag_rot3, mn_loc_in_weapon, mn_rot, r_thumb_press, ease)
     # Note: mag_loc3 is in weapon/MagAt local coords (Three.js-aligned bone axes!)
     # mag_new is authored in weapon-relative coordinates when near gun, or camera-space at pouch!
-    pouch_w = Matrix.Translation((-0.09, 0.14, -0.46)) @ Matrix.Rotation(math.radians(20), 4, 'Z') @ Matrix.Rotation(math.radians(-15), 4, 'X')
+    pouch_w = Matrix.Translation((-0.05, 0.34, -0.44)) @ Matrix.Rotation(math.radians(18), 4, 'Z') @ Matrix.Rotation(math.radians(-6), 4, 'X')
 
     def mag_mat_in_weapon(m_w, offset_bl, rot_euler_bl=(0.0, 0.0, 0.0)):
         m_local = (
@@ -739,14 +741,17 @@ def author_reload_tactical(arm_obj, lengths):
         (0.25, (0.165, -0.085, -0.485), (0.23, 0.44, 0.06), 'mag_stow', (-0.03, -0.25, 0.04), (-0.28, 0.10, 0.18), None, 0.0, 'auto'),
         (0.30, (0.160, -0.090, -0.480), (0.24, 0.45, 0.05), 'pouch_down', (-0.08, -0.50, 0.12), (-0.4, 0.2, 0.3), None, 0.0, 'in'),
         (0.38, (0.158, -0.092, -0.480), (0.24, 0.45, 0.05), 'pouch_grab_new', (0.0, -0.75, 0.0), (0, 0, 0), pouch_w, 0.0, 'out'),
+        (0.40, (0.159, -0.090, -0.4805), (0.238, 0.448, 0.052), 'mag_new_carry', (0.0, -0.75, 0.0), (0, 0, 0), 'rise_lo', 0.0, 'auto'),
+        (0.425, (0.160, -0.088, -0.481), (0.235, 0.445, 0.055), 'mag_new_carry', (0.0, -0.75, 0.0), (0, 0, 0), 'rise', 0.0, 'auto'),
         (0.45, (0.162, -0.085, -0.482), (0.23, 0.44, 0.06), 'mag_new_carry', (0.0, -0.75, 0.0), (0, 0, 0), 'present', 0.0, 'auto'),
         (0.50, (0.163, -0.084, -0.483), (0.225, 0.435, 0.055), 'mag_new_carry', (0.0, -0.75, 0.0), (0, 0, 0), 'mid_align', 0.0, 'auto'),
         (0.55, (0.164, -0.084, -0.484), (0.22, 0.43, 0.05), 'mag_new_carry', (0.0, -0.75, 0.0), (0, 0, 0), 'align', 0.0, 'in'),
         (0.64, (0.170, -0.055, -0.496), (0.30, 0.41, 0.01), 'mag_new_carry', (0.0, 0.0, 0.0), (0, 0, 0), 'seat', 0.0, 'snap'),
         (0.69, (0.168, -0.072, -0.490), (0.24, 0.43, 0.05), 'slap_down', (0.0, 0.0, 0.0), (0, 0, 0), 'seat', 0.0, 'out'),
         (0.74, (0.172, -0.058, -0.495), (0.28, 0.41, 0.03), 'slap_hit', (0.0, 0.0, 0.0), (0, 0, 0), 'seat', 0.0, 'snap'),
-        (0.84, (0.190, -0.068, -0.515), (0.17, 0.33, 0.22), 'return_hg', (0.0, 0.0, 0.0), (0, 0, 0), None, 0.0, 'auto'),
-        (0.93, (0.205, -0.058, -0.523), (0.14, 0.285, 0.315), 'hold_l', (0.0, 0.0, 0.0), (0, 0, 0), None, 0.0, 'out'),
+        (0.79, (0.182, -0.064, -0.506), (0.22, 0.37, 0.12), 'return_out', (0.0, 0.0, 0.0), (0, 0, 0), None, 0.0, 'auto'),
+        (0.84, (0.184, -0.068, -0.518), (0.15, 0.30, 0.14), 'return_hg', (0.0, 0.0, 0.0), (0, 0, 0), None, 0.0, 'auto'),
+        (0.93, (0.178, -0.069, -0.528), (0.10, 0.255, 0.11), 'hold_l', (0.0, 0.0, 0.0), (0, 0, 0), None, 0.0, 'out'),
         (1.00, HIP_POS_3, HIP_ROT_3, 'hold_l', (0, 0, 0), (0, 0, 0), None, 0.0, 'hold'),
     ]
 
@@ -763,12 +768,14 @@ def author_reload_tactical(arm_obj, lengths):
         m_mn = None
         if mn_spec is pouch_w:
             m_mn = pouch_w
+        elif mn_spec == 'rise_lo':
+            m_mn = (m_w @ Matrix.Translation((-0.095, -0.02, -0.40)) @ Matrix.Rotation(math.radians(18), 4, 'Z') @ Matrix.Rotation(math.radians(-2), 4, 'X'))
         elif mn_spec == 'rise':
-            m_mn = (m_w @ Matrix.Translation((-0.085, 0.09, -0.34)) @ Matrix.Rotation(math.radians(18), 4, 'Z'))
+            m_mn = (m_w @ Matrix.Translation((-0.085, 0.00, -0.34)) @ Matrix.Rotation(math.radians(17), 4, 'Z') @ Matrix.Rotation(math.radians(2), 4, 'X'))
         elif mn_spec == 'present':
             m_mn = m_w @ Matrix.Translation((-0.075, 0.035, -0.22)) @ Matrix.Rotation(math.radians(16), 4, 'Z') @ Matrix.Rotation(math.radians(10), 4, 'X')
         elif mn_spec == 'mid_align':
-            m_mn = mag_mat_in_weapon(m_w, (-0.036, 0.014, -0.092), (0.18, 0.0, 0.08))
+            m_mn = mag_mat_in_weapon(m_w, (-0.040, 0.014, -0.092), (0.18, 0.0, 0.08))
         elif mn_spec == 'align':
             m_mn = mag_mat_in_weapon(m_w, (-0.002, 0.006, -0.048), (0.16, 0.0, 0.04))
         elif mn_spec == 'seat':
@@ -778,11 +785,12 @@ def author_reload_tactical(arm_obj, lengths):
         m_mag = bone_pose_to_world_rifle(arm_obj.matrix_world @ arm_obj.pose.bones['mag'].matrix)
 
         # Right hand stays on pistol grip; subtle thumb press for mag release
+        rt = RIGHT_HOLD['curls']['thumb']
         r_grip = {
             **RIGHT_HOLD,
             'curls': {
                 **RIGHT_HOLD['curls'],
-                'thumb': (-28.0 + 4.0 * thumb_p, 12.0 + 8.0 * thumb_p, 16.0 + 6.0 * thumb_p),
+                'thumb': (rt[0] + 4.0 * thumb_p, rt[1] + 8.0 * thumb_p, rt[2] + 6.0 * thumb_p),
             },
         }
         apply_gun_grip(arm_obj, lengths, m_w, 'r', r_grip, SH_R_HIP, EL_R_HIP)
@@ -793,8 +801,8 @@ def author_reload_tactical(arm_obj, lengths):
         elif l_mode == 'release_prep':
             prep_g = {
                 **LEFT_HOLD,
-                'wrist': Vector((-0.105, 0.095, -0.115)),
-                'fingers': Vector((0.45, 0.78, -0.42)).normalized(),
+                'wrist': Vector((-0.132, 0.082, -0.148)),
+                'fingers': Vector((0.15, 0.85, -0.50)).normalized(),
                 'dorsal': Vector((-0.90, 0.14, -0.40)).normalized(),
                 'curls': {'index': (16, 22, 12), 'middle': (18, 24, 14), 'ring': (20, 26, 16), 'pinky': (22, 26, 16), 'thumb': (-6, 10, 8)},
             }
@@ -804,7 +812,7 @@ def author_reload_tactical(arm_obj, lengths):
         elif l_mode == 'pouch_down':
             p_g = {
                 **LEFT_MAG_GRIP,
-                'wrist': Vector((-0.09, 0.16, -0.42)),
+                'wrist': Vector((-0.05, 0.34, -0.42)),
                 'fingers': Vector((0.75, 0.58, -0.32)).normalized(),
                 'dorsal': Vector((-0.82, 0.15, -0.55)).normalized(),
             }
@@ -814,13 +822,21 @@ def author_reload_tactical(arm_obj, lengths):
         elif l_mode == 'mag_new_carry':
             apply_frame_grip(arm_obj, lengths, m_mn, 'l', LEFT_MAG_GRIP, SH_L_HIP, EL_L_HIP + Vector((-0.03, -0.04, -0.05)))
         elif l_mode == 'slap_down':
-            slap_pre = {**LEFT_MAG_SLAP, 'wrist': LEFT_MAG_SLAP['wrist'] + Vector((-0.01, 0.0, -0.048))}
+            slap_pre = {**LEFT_MAG_SLAP, 'wrist': LEFT_MAG_SLAP['wrist'] + Vector((-0.016, 0.0, -0.048))}
             apply_frame_grip(arm_obj, lengths, m_w, 'l', slap_pre, SH_L_HIP, EL_L_HIP + Vector((-0.02, -0.04, -0.06)))
         elif l_mode == 'slap_hit':
             apply_frame_grip(arm_obj, lengths, m_w, 'l', LEFT_MAG_SLAP, SH_L_HIP, EL_L_HIP + Vector((-0.02, -0.04, -0.05)))
+        elif l_mode == 'return_out':
+            out_g = {
+                **LEFT_HOLD,
+                'wrist': Vector((-0.140, 0.030, -0.220)),
+                'fingers': Vector((0.18, 0.85, 0.49)).normalized(),
+                'curls': {'index': (16, 26, 18), 'middle': (20, 30, 20), 'ring': (22, 32, 22), 'pinky': (24, 34, 22), 'thumb': (-10, 6, 8)},
+            }
+            apply_frame_grip(arm_obj, lengths, m_w, 'l', out_g, SH_L_HIP, EL_L_HIP + Vector((-0.04, -0.04, -0.04)))
         elif l_mode == 'return_hg':
             ret_g = lerp_grip(LEFT_MAG_SLAP, LEFT_HOLD, 0.7)
-            ret_g['wrist'] = Vector((-0.065, 0.145, -0.065))
+            ret_g['wrist'] = Vector((-0.082, 0.145, -0.082))
             apply_frame_grip(arm_obj, lengths, m_w, 'l', ret_g, SH_L_HIP, EL_L_HIP + Vector((-0.01, -0.02, -0.02)))
 
         key_all_bones(arm_obj, f, prev_q)
@@ -837,7 +853,7 @@ def author_reload_empty(arm_obj, lengths):
     bpy.ops.object.mode_set(mode='POSE')
     prev_q = {}
 
-    pouch_w = Matrix.Translation((-0.09, 0.14, -0.46)) @ Matrix.Rotation(math.radians(20), 4, 'Z') @ Matrix.Rotation(math.radians(-15), 4, 'X')
+    pouch_w = Matrix.Translation((-0.05, 0.34, -0.44)) @ Matrix.Rotation(math.radians(18), 4, 'Z') @ Matrix.Rotation(math.radians(-6), 4, 'X')
 
     def mag_mat_in_weapon(m_w, offset_bl, rot_euler_bl=(0.0, 0.0, 0.0)):
         m_local = (
@@ -856,18 +872,20 @@ def author_reload_empty(arm_obj, lengths):
         (0.14, (0.150, -0.082, -0.475), (0.24, 0.46, 0.07), 'pouch_down', (0.0, -0.015, 0.0), (0.05, 0.0, 0.0), None, 0.0, 0.4, 'in'),
         (0.20, (0.155, -0.086, -0.478), (0.24, 0.46, 0.05), 'pouch_down', (-0.01, -0.22, 0.02), (0.22, 0.05, 0.12), None, 0.0, 0.0, 'auto'),
         (0.28, (0.155, -0.090, -0.478), (0.24, 0.46, 0.05), 'pouch_grab_new', (0.0, -0.80, 0.0), (0, 0, 0), pouch_w, 0.0, 0.0, 'out'),
+        (0.30, (0.156, -0.088, -0.479), (0.238, 0.455, 0.052), 'mag_new_carry', (0.0, -0.80, 0.0), (0, 0, 0), 'rise_lo', 0.0, 0.0, 'auto'),
         (0.32, (0.158, -0.087, -0.480), (0.235, 0.45, 0.055), 'mag_new_carry', (0.0, -0.80, 0.0), (0, 0, 0), 'rise', 0.0, 0.0, 'auto'),
         (0.36, (0.160, -0.084, -0.482), (0.23, 0.44, 0.06), 'mag_new_carry', (0.0, -0.80, 0.0), (0, 0, 0), 'present', 0.0, 0.0, 'auto'),
         (0.395, (0.161, -0.084, -0.483), (0.225, 0.435, 0.055), 'mag_new_carry', (0.0, -0.80, 0.0), (0, 0, 0), 'mid_align', 0.0, 0.0, 'auto'),
         (0.43, (0.162, -0.084, -0.484), (0.22, 0.43, 0.05), 'mag_new_carry', (0.0, -0.80, 0.0), (0, 0, 0), 'align', 0.0, 0.0, 'in'),
         (0.50, (0.170, -0.054, -0.498), (0.31, 0.40, 0.00), 'mag_new_carry', (0.0, 0.0, 0.0), (0, 0, 0), 'seat', 0.0, 0.0, 'snap'),
         (0.55, (0.166, -0.072, -0.490), (0.23, 0.40, 0.02), 'slap_hit', (0.0, 0.0, 0.0), (0, 0, 0), 'seat', 0.0, 0.0, 'snap'),
-        (0.61, (0.163, -0.076, -0.486), (0.21, 0.30, -0.06), 'charge_reach', (0.0, 0.0, 0.0), (0, 0, 0), None, 0.0, 0.0, 'auto'),
+        (0.585, (0.164, -0.074, -0.488), (0.22, 0.35, -0.02), 'charge_clear', (0.0, 0.0, 0.0), (0, 0, 0), None, 0.0, 0.0, 'auto'),
+        (0.62, (0.163, -0.076, -0.486), (0.21, 0.30, -0.06), 'charge_reach', (0.0, 0.0, 0.0), (0, 0, 0), None, 0.0, 0.0, 'auto'),
         (0.68, (0.158, -0.075, -0.480), (0.21, 0.24, -0.14), 'charge_grab', (0.0, 0.0, 0.0), (0, 0, 0), None, 0.0, 0.0, 'out'),
         (0.78, (0.152, -0.086, -0.468), (0.27, 0.28, -0.18), 'charge_pull', (0.0, 0.0, 0.0), (0, 0, 0), None, 0.058, 0.0, 'snap'),
         (0.83, (0.164, -0.062, -0.492), (0.18, 0.25, -0.08), 'charge_release', (0.0, 0.0, 0.0), (0, 0, 0), None, 0.0, 0.0, 'snap'),
-        (0.90, (0.192, -0.066, -0.516), (0.15, 0.30, 0.22), 'return_hg', (0.0, 0.0, 0.0), (0, 0, 0), None, 0.0, 0.0, 'auto'),
-        (0.96, (0.205, -0.058, -0.523), (0.14, 0.285, 0.315), 'hold_l', (0.0, 0.0, 0.0), (0, 0, 0), None, 0.0, 0.0, 'out'),
+        (0.90, (0.184, -0.066, -0.516), (0.13, 0.27, 0.14), 'return_hg', (0.0, 0.0, 0.0), (0, 0, 0), None, 0.0, 0.0, 'auto'),
+        (0.96, (0.178, -0.069, -0.528), (0.10, 0.255, 0.11), 'hold_l', (0.0, 0.0, 0.0), (0, 0, 0), None, 0.0, 0.0, 'out'),
         (1.00, HIP_POS_3, HIP_ROT_3, 'hold_l', (0, 0, 0), (0, 0, 0), None, 0.0, 0.0, 'hold'),
     ]
 
@@ -882,12 +900,14 @@ def author_reload_empty(arm_obj, lengths):
         m_mn = None
         if mn_spec is pouch_w:
             m_mn = pouch_w
+        elif mn_spec == 'rise_lo':
+            m_mn = (m_w @ Matrix.Translation((-0.095, -0.02, -0.40)) @ Matrix.Rotation(math.radians(18), 4, 'Z') @ Matrix.Rotation(math.radians(-2), 4, 'X'))
         elif mn_spec == 'rise':
-            m_mn = (m_w @ Matrix.Translation((-0.085, 0.09, -0.34)) @ Matrix.Rotation(math.radians(18), 4, 'Z'))
+            m_mn = (m_w @ Matrix.Translation((-0.085, 0.00, -0.34)) @ Matrix.Rotation(math.radians(17), 4, 'Z') @ Matrix.Rotation(math.radians(2), 4, 'X'))
         elif mn_spec == 'present':
             m_mn = m_w @ Matrix.Translation((-0.075, 0.035, -0.22)) @ Matrix.Rotation(math.radians(16), 4, 'Z') @ Matrix.Rotation(math.radians(10), 4, 'X')
         elif mn_spec == 'mid_align':
-            m_mn = mag_mat_in_weapon(m_w, (-0.036, 0.014, -0.092), (0.18, 0.0, 0.08))
+            m_mn = mag_mat_in_weapon(m_w, (-0.040, 0.014, -0.092), (0.18, 0.0, 0.08))
         elif mn_spec == 'align':
             m_mn = mag_mat_in_weapon(m_w, (-0.002, 0.006, -0.048), (0.16, 0.0, 0.04))
         elif mn_spec == 'seat':
@@ -896,11 +916,12 @@ def author_reload_empty(arm_obj, lengths):
         set_weapon_from_three(arm_obj, pos3, rot3, mag_p3, mag_r3, mag_new_world_rifle=m_mn, charge_z3=ch_z3)
         m_ch = bone_pose_to_world_rifle(arm_obj.matrix_world @ arm_obj.pose.bones['charge'].matrix)
 
+        rt = RIGHT_HOLD['curls']['thumb']
         r_grip = {
             **RIGHT_HOLD,
             'curls': {
                 **RIGHT_HOLD['curls'],
-                'thumb': (-28.0 + 4.0 * thumb_p, 12.0 + 8.0 * thumb_p, 16.0 + 6.0 * thumb_p),
+                'thumb': (rt[0] + 4.0 * thumb_p, rt[1] + 8.0 * thumb_p, rt[2] + 6.0 * thumb_p),
             },
         }
         apply_gun_grip(arm_obj, lengths, m_w, 'r', r_grip, SH_R_HIP, EL_R_HIP)
@@ -918,7 +939,7 @@ def author_reload_empty(arm_obj, lengths):
         elif l_mode == 'pouch_down':
             p_g = {
                 **LEFT_MAG_GRIP,
-                'wrist': Vector((-0.09, 0.16, -0.42)),
+                'wrist': Vector((-0.05, 0.34, -0.42)),
                 'fingers': Vector((0.75, 0.58, -0.32)).normalized(),
                 'dorsal': Vector((-0.82, 0.15, -0.55)).normalized(),
             }
@@ -927,10 +948,19 @@ def author_reload_empty(arm_obj, lengths):
             apply_frame_grip(arm_obj, lengths, m_mn, 'l', LEFT_MAG_GRIP, SH_L_HIP, EL_L_HIP + Vector((-0.03, -0.05, -0.06)))
         elif l_mode == 'slap_hit':
             apply_frame_grip(arm_obj, lengths, m_w, 'l', LEFT_MAG_SLAP, SH_L_HIP, EL_L_HIP + Vector((-0.02, -0.04, -0.05)))
+        elif l_mode == 'charge_clear':
+            ch_clr = {
+                **LEFT_CHARGE_GRIP,
+                'wrist': Vector((-0.165, -0.070, -0.195)),
+                'fingers': Vector((0.02, 0.90, 0.43)).normalized(),
+                'curls': {'index': (16, 22, 14), 'middle': (20, 26, 16), 'ring': (22, 28, 18), 'pinky': (24, 30, 18), 'thumb': (-8, 10, 8)},
+            }
+            apply_frame_grip(arm_obj, lengths, m_w, 'l', ch_clr, SH_L_HIP, EL_L_HIP + Vector((-0.05, -0.06, -0.04)))
         elif l_mode == 'charge_reach':
             ch_pre = {
                 **LEFT_CHARGE_GRIP,
-                'wrist': LEFT_CHARGE_GRIP['wrist'] + Vector((-0.036, 0.06, -0.095)),
+                'wrist': LEFT_CHARGE_GRIP['wrist'] + Vector((-0.052, -0.008, -0.055)),
+                'fingers': Vector((0.02, 0.96, 0.25)).normalized(),
                 'curls': {'index': (18, 24, 14), 'middle': (22, 28, 16), 'ring': (24, 30, 18), 'pinky': (26, 32, 18), 'thumb': (-8, 12, 8)},
             }
             apply_frame_grip(arm_obj, lengths, m_ch, 'l', ch_pre, SH_L_HIP, EL_L_HIP + Vector((-0.04, -0.06, -0.04)))
@@ -1077,15 +1107,16 @@ def eval_bvh_contacts(arm_obj, arm_meshes, ref_map, include_mag=True, include_ma
     }
 
 
-def check_clip_every_2nd_frame(arm_obj, arm_meshes, ref_map, track_name, max_frame, mag_off_range=None, mag_new_range=None):
-    """Evaluate an NLA clip every 2nd frame and report worst hand-gun / mag-hand BVH numbers."""
+def check_clip_every_frame(arm_obj, arm_meshes, ref_map, track_name, max_frame, mag_off_range=None, mag_new_range=None):
+    """Evaluate an NLA clip on every integer frame and report worst hand-gun / mag-hand BVH numbers."""
     for tr in arm_obj.animation_data.nla_tracks:
         tr.mute = (tr.name != track_name)
     worst_l = 1e9
     worst_r = 1e9
     max_pen_l = 0
     max_pen_r = 0
-    for f in range(0, int(max_frame) + 1, 2):
+    bad_frames = []
+    for f in range(0, int(max_frame) + 1):
         bpy.context.scene.frame_set(f)
         p = f / max_frame
         inc_mag = not (mag_off_range and mag_off_range[0] <= p <= mag_off_range[1])
@@ -1098,9 +1129,13 @@ def check_clip_every_2nd_frame(arm_obj, arm_meshes, ref_map, track_name, max_fra
         worst_r = min(worst_r, st['r_min_mm'])
         max_pen_l = max(max_pen_l, st['l_pen25'])
         max_pen_r = max(max_pen_r, st['r_pen25'])
+        if st['l_min_mm'] < -2.8 or st['r_min_mm'] < -2.8:
+            bad_frames.append((f, round(p, 3), st['l_min_mm'], st['r_min_mm']))
     for tr in arm_obj.animation_data.nla_tracks:
         tr.mute = True
-    print(f'Clip {track_name:16s} (every 2nd frame): L_min={worst_l:+.2f}mm (max>2.5mm verts={max_pen_l}), R_min={worst_r:+.2f}mm (max>2.5mm verts={max_pen_r})')
+    print(f'Clip {track_name:16s} (every frame): L_min={worst_l:+.2f}mm (max>2.5mm verts={max_pen_l}), R_min={worst_r:+.2f}mm (max>2.5mm verts={max_pen_r})')
+    if bad_frames:
+        print(f'  frames < -2.8mm: {bad_frames}')
 
 
 def render_reload_strip(scene, arm_obj, ref_map, track_name, max_frame, out_path, mag_off_range, mag_new_range):
@@ -1296,9 +1331,17 @@ def main():
     for tr in arm_obj.animation_data.nla_tracks:
         tr.mute = False
 
-    # Check every 2nd frame of both reloads
-    check_clip_every_2nd_frame(arm_obj, arm_meshes, ref_map, 'reload_tactical', 32.0, mag_off_range=(0.28, 0.64), mag_new_range=(0.38, 0.78))
-    check_clip_every_2nd_frame(arm_obj, arm_meshes, ref_map, 'reload_empty', 47.0, mag_off_range=(0.14, 0.50), mag_new_range=(0.28, 0.58))
+    # Check every frame of hold, ads, and both reloads
+    for tr in arm_obj.animation_data.nla_tracks:
+        tr.mute = (tr.name != 'ads')
+    bpy.context.scene.frame_set(0)
+    sync_ref_rifle(arm_obj, ref_map)
+    print('ADS BVH contact check:', eval_bvh_contacts(arm_obj, arm_meshes, ref_map, include_mag=True, include_mag_new=False))
+    for tr in arm_obj.animation_data.nla_tracks:
+        tr.mute = False
+
+    check_clip_every_frame(arm_obj, arm_meshes, ref_map, 'reload_tactical', 32.0, mag_off_range=(0.28, 0.64), mag_new_range=(0.38, 0.78))
+    check_clip_every_frame(arm_obj, arm_meshes, ref_map, 'reload_empty', 47.0, mag_off_range=(0.14, 0.50), mag_new_range=(0.28, 0.58))
 
     # Export GLB (do NOT include Ref_* meshes)
     export_animated_glb(arm_obj, arm_meshes + esc_objs)
