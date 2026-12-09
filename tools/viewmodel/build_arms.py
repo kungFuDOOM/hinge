@@ -763,7 +763,7 @@ def raycast_onto_bvh(bvh, origin, direction, max_dist=0.06):
 
 
 def build_armour_mesh(glove, arm_obj, landmarks):
-    """Build moulded low-profile MCP knuckle bridge + proximal finger bumper plates."""
+    """Build low-profile moulded Mechanix/Oakley-style knuckle guard & conformed proximal finger pads."""
     deps = bpy.context.evaluated_depsgraph_get()
     ev = glove.evaluated_get(deps)
     bm_g = bmesh.new()
@@ -777,36 +777,97 @@ def build_armour_mesh(glove, arm_obj, landmarks):
     armour.parent = arm_obj
 
     bm = bmesh.new()
-    rigid_vert_bones = {}  # v.index -> bone_name
+    rigid_vert_bones = {}
 
-    def add_projected_plate(u_steps, v_steps, center_fn, u_vec, v_vec, dorsal_dir,
-                            u_half, v_half, thickness_fn, bone_name):
-        # Sample glove hits into a grid, then smooth base surface so armour doesn't inherit skin wrinkles
+    def build_lobed_knuckle_guard(s, lm, bone_name):
+        sx = 1.0 if s == 'l' else -1.0
+        wr = lm['wrist']
+        p_idx, p_mid, p_rng, p_pnk = lm['index'][0], lm['middle'][0], lm['ring'][0], lm['pinky'][0]
+        knuckle_dir = (p_mid - wr).normalized()
+        u_chord = (p_pnk - p_idx).normalized()
+        v_axis = (knuckle_dir - u_chord * knuckle_dir.dot(u_chord)).normalized()
+        dorsal_hint = Vector((0.94 * sx, 0.16, 0.28)).normalized()
+
+        # Catmull-Rom-like smooth spline across the 4 MCP knuckles, shifted ~4.5mm proximally
+        pts_mcp = [p_idx, p_mid, p_rng, p_pnk]
+        # Extend slightly past index (-u) and pinky (+u) for natural rounded ends
+        ext_l = pts_mcp[0] - (pts_mcp[1] - pts_mcp[0]).normalized() * 0.0085
+        ext_r = pts_mcp[3] + (pts_mcp[3] - pts_mcp[2]).normalized() * 0.0075
+        ctrl = [ext_l] + pts_mcp + [ext_r]
+
+        def spine_point(tu):
+            t01 = max(0.0, min(1.0, (tu + 1.0) * 0.5)) * (len(ctrl) - 1)
+            i = min(len(ctrl) - 2, int(t01))
+            f = t01 - i
+            p0 = ctrl[max(0, i - 1)]
+            p1 = ctrl[i]
+            p2 = ctrl[i + 1]
+            p3 = ctrl[min(len(ctrl) - 1, i + 2)]
+            # Catmull-Rom interpolation for smooth arch across knuckles
+            f2, f3 = f * f, f * f * f
+            pos = 0.5 * (
+                (2.0 * p1)
+                + (-p0 + p2) * f
+                + (2.0 * p0 - 5.0 * p1 + 4.0 * p2 - p3) * f2
+                + (-p0 + 3.0 * p1 - 3.0 * p2 + p3) * f3
+            )
+            return pos - v_axis * 0.0045
+
+        u_steps, v_steps = 32, 10
+        # Compute local smoothed surface normal along spine so pinky side wraps organically
+        spine_pts = [spine_point((iu / u_steps) * 2.0 - 1.0) for iu in range(u_steps + 1)]
+        spine_nrms = []
+        for iu, sp in enumerate(spine_pts):
+            _, n_hit = raycast_onto_bvh(bvh_g, sp + dorsal_hint * 0.04, -dorsal_hint, 0.08)
+            if n_hit is None:
+                _, n_hit, _, _ = bvh_g.find_nearest(sp)
+            # Blend 50% local surface normal + 50% dorsal hint for clean projection
+            spine_nrms.append((n_hit * 0.55 + dorsal_hint * 0.45).normalized())
+        for _ in range(4):
+            sm = []
+            for iu in range(len(spine_nrms)):
+                acc = spine_nrms[iu].copy()
+                if iu > 0:
+                    acc += spine_nrms[iu - 1]
+                if iu < len(spine_nrms) - 1:
+                    acc += spine_nrms[iu + 1]
+                sm.append(acc.normalized())
+            spine_nrms = sm
+
+        # Knuckle lobe centers along tu (corresponding to index, middle, ring, pinky MCPs)
+        lobe_u = (-0.58, -0.19, 0.20, 0.58)
         base_hits = [[None] * (u_steps + 1) for _ in range(v_steps + 1)]
-        raw_hits = [[None] * (u_steps + 1) for _ in range(v_steps + 1)]
-        su_sv = [[None] * (u_steps + 1) for _ in range(v_steps + 1)]
-        for iv in range(v_steps + 1):
-            tv = (iv / v_steps) * 2.0 - 1.0
-            for iu in range(u_steps + 1):
-                tu = (iu / u_steps) * 2.0 - 1.0
-                r_sq = tu * tu + tv * tv
-                if r_sq > 1e-6:
-                    scale = max(abs(tu), abs(tv)) / math.sqrt(r_sq)
-                    su = tu * (0.40 + 0.60 * scale)
-                    sv = tv * (0.40 + 0.60 * scale)
-                else:
-                    su, sv = tu, tv
-                su_sv[iv][iu] = (tu, tv, su, sv)
-                base_p = center_fn(su, sv) + u_vec * (su * u_half) + v_vec * (sv * v_half)
-                ray_orig = base_p + dorsal_dir * 0.035
-                hit, _ = raycast_onto_bvh(bvh_g, ray_orig, -dorsal_dir, 0.07)
-                if hit is None:
-                    hit, _, _, _ = bvh_g.find_nearest(base_p)
-                raw_hits[iv][iu] = hit.copy()
-                base_hits[iv][iu] = hit.copy()
+        nrm_grid = [[None] * (u_steps + 1) for _ in range(v_steps + 1)]
 
-        # Smooth base surface across interior & boundary so armour bridges smoothly over tendons/valleys
-        for _ in range(24):
+        for iu in range(u_steps + 1):
+            tu = (iu / u_steps) * 2.0 - 1.0
+            sp = spine_pts[iu]
+            n_loc = spine_nrms[iu]
+            # Local tangent along spine
+            sp_prev = spine_pts[max(0, iu - 1)]
+            sp_next = spine_pts[min(u_steps, iu + 1)]
+            t_u = (sp_next - sp_prev).normalized()
+            t_v = n_loc.cross(t_u).normalized()
+            if t_v.dot(v_axis) < 0:
+                t_v = -t_v
+
+            # Rounded stadium + clear 4-lobe scalloped silhouette (zero sharp corners!)
+            end_cap = math.sqrt(max(0.02, 1.0 - 0.94 * tu * tu))
+            scallop = 0.72 + 0.28 * max(math.exp(-((tu - kc) / 0.14) ** 2) for kc in lobe_u)
+            v_half = 0.0124 * end_cap * scallop
+
+            for iv in range(v_steps + 1):
+                tv = (iv / v_steps) * 2.0 - 1.0
+                p_sample = sp + t_v * (tv * v_half)
+                hit, _ = raycast_onto_bvh(bvh_g, p_sample + n_loc * 0.035, -n_loc, 0.07)
+                if hit is None:
+                    hit, _, _, _ = bvh_g.find_nearest(p_sample)
+                base_hits[iv][iu] = hit.copy()
+                nrm_grid[iv][iu] = n_loc
+
+        # Gently smooth base surface so plate bridges cleanly over tendon valleys
+        raw_hits = [[base_hits[iv][iu].copy() for iu in range(u_steps + 1)] for iv in range(v_steps + 1)]
+        for _ in range(14):
             nxt = [[base_hits[iv][iu].copy() for iu in range(u_steps + 1)] for iv in range(v_steps + 1)]
             for iv in range(v_steps + 1):
                 for iu in range(u_steps + 1):
@@ -816,130 +877,110 @@ def build_armour_mesh(glove, arm_obj, landmarks):
                         if 0 <= ni <= v_steps and 0 <= nj <= u_steps:
                             nbrs.append(base_hits[ni][nj])
                     avg = sum(nbrs, Vector()) / len(nbrs)
-                    is_edge = (iv in (0, v_steps) or iu in (0, u_steps))
-                    cand = base_hits[iv][iu].lerp(avg, 0.35 if is_edge else 0.78)
-                    min_dot = 0.0014 if is_edge else 0.0018
-                    diff = (cand - raw_hits[iv][iu]).dot(dorsal_dir)
-                    if diff < min_dot:
-                        cand += dorsal_dir * (min_dot - diff)
+                    is_bnd = (iv in (0, v_steps) or iu in (0, u_steps))
+                    cand = base_hits[iv][iu].lerp(avg, 0.25 if is_bnd else 0.65)
+                    # Keep boundary tucked right on glove; interior slightly proud of raw hit
+                    min_d = -0.0002 if is_bnd else 0.0004
+                    diff = (cand - raw_hits[iv][iu]).dot(nrm_grid[iv][iu])
+                    if diff < min_d:
+                        cand += nrm_grid[iv][iu] * (min_d - diff)
                     nxt[iv][iu] = cand
             base_hits = nxt
 
         grid = []
         for iv in range(v_steps + 1):
+            tv = (iv / v_steps) * 2.0 - 1.0
             row = []
             for iu in range(u_steps + 1):
-                tu, tv, su, sv = su_sv[iv][iu]
-                edge_dist = 1.0 - max(abs(tu), abs(tv))
-                th = thickness_fn(su, sv, edge_dist)
-                bh = base_hits[iv][iu]
-                p_top = bh + dorsal_dir * th
-                v_top = bm.verts.new(p_top)
-                row.append((v_top, raw_hits[iv][iu], dorsal_dir, edge_dist))
+                tu = (iu / u_steps) * 2.0 - 1.0
+                # Elliptical radial distance from perimeter (smooth chamfer on all sides + ends)
+                r_ell = math.sqrt(min(1.0, (tu * 0.97) ** 2 + (tv * 0.97) ** 2))
+                edge_d = max(0.0, 1.0 - max(abs(tv), abs(tu) ** 1.6))
+                if iv in (0, v_steps) or iu in (0, u_steps):
+                    th = -0.00045  # perimeter edge tucks cleanly into glove surface (no gap/cliff)
+                else:
+                    # Crisp 2-step chamfer up to low-profile 0.9mm bridge + 2.8mm domed lobes
+                    chamfer = smoothstep(0.0, 0.22, edge_d)
+                    lobe = max(
+                        math.exp(-(((tu - kc) / 0.14) ** 2 + (tv / 0.56) ** 2))
+                        for kc in lobe_u
+                    )
+                    # Flexible bridge notches between knuckles + slim transverse flex groove
+                    bridge_notch = 1.0 - 0.24 * sum(
+                        math.exp(-((tu - mid) / 0.045) ** 2) for mid in (-0.385, 0.005, 0.39)
+                    )
+                    flex_groove = 1.0 - 0.15 * math.exp(-((tv - 0.05) * 4.5) ** 2)
+                    th = 0.00025 + chamfer * (0.0008 + 0.0019 * lobe) * bridge_notch * flex_groove
+                v_top = bm.verts.new(base_hits[iv][iu] + nrm_grid[iv][iu] * th)
+                rigid_vert_bones[v_top] = bone_name
+                row.append(v_top)
             grid.append(row)
 
         for iv in range(v_steps):
             for iu in range(u_steps):
-                v00 = grid[iv][iu][0]
-                v10 = grid[iv][iu + 1][0]
-                v11 = grid[iv + 1][iu + 1][0]
-                v01 = grid[iv + 1][iu][0]
-                bm.faces.new((v00, v10, v11, v01))
+                bm.faces.new((grid[iv][iu], grid[iv][iu + 1], grid[iv + 1][iu + 1], grid[iv + 1][iu]))
 
-        # Extrude perimeter skirt down -0.6mm into glove so plate never floats
-        ring_items = (
-            [grid[0][iu] for iu in range(u_steps)]
-            + [grid[iv][u_steps] for iv in range(v_steps)]
-            + [grid[v_steps][iu] for iu in range(u_steps, 0, -1)]
-            + [grid[iv][0] for iv in range(v_steps, 0, -1)]
-        )
-        skirt_verts = [bm.verts.new(hit - nrm * 0.0006) for (_, hit, nrm, _) in ring_items]
-        n_ring = len(ring_items)
-        for k in range(n_ring):
-            kn = (k + 1) % n_ring
-            bm.faces.new((ring_items[k][0], ring_items[kn][0], skirt_verts[kn], skirt_verts[k]))
+    def build_conformed_finger_pad(s, d, lm, bone_name):
+        sx = 1.0 if s == 'l' else -1.0
+        pts = lm[d]
+        f_dir = (pts[1] - pts[0]).normalized()
+        seg_len = (pts[1] - pts[0]).length
+        dorsal = Vector((0.94 * sx, 0.16, 0.28)).normalized()
+        # Local orthonormal cylinder frame around proximal phalanx
+        n_dors = (dorsal - f_dir * dorsal.dot(f_dir)).normalized()
+        n_side = f_dir.cross(n_dors).normalized()
 
-        for row in grid:
-            for item in row:
-                rigid_vert_bones[item[0]] = bone_name
-        for sv in skirt_verts:
-            rigid_vert_bones[sv] = bone_name
+        c_mid = pts[0].lerp(pts[1], 0.48)
+        half_len = seg_len * 0.25
+        max_ang = math.radians(45.0 if d != 'pinky' else 42.0)
+
+        u_steps, v_steps = 10, 8
+        grid = []
+        for iv in range(v_steps + 1):
+            tv = (iv / v_steps) * 2.0 - 1.0
+            row = []
+            # Rounded pill ends along axial length
+            end_cap = math.sqrt(max(0.08, 1.0 - 0.88 * tv * tv))
+            for iu in range(u_steps + 1):
+                tu = (iu / u_steps) * 2.0 - 1.0
+                ang = tu * max_ang * end_cap
+                rdir = (n_dors * math.cos(ang) + n_side * math.sin(ang)).normalized()
+                c_ax = c_mid + f_dir * (tv * half_len)
+                # Keep ray origin inside interdigital gap (13mm from finger bone) so it never hits neighbor fingers
+                hit, _ = raycast_onto_bvh(bvh_g, c_ax + rdir * 0.0135, -rdir, 0.016)
+                if hit is None or (hit - c_ax).dot(rdir) > 0.0125:
+                    hit, _, _, _ = bvh_g.find_nearest(c_ax + rdir * 0.009)
+                if iv in (0, v_steps) or iu in (0, u_steps):
+                    th = -0.00035
+                else:
+                    edge_d = min(1.0 - abs(tu), 1.0 - abs(tv))
+                    chamfer = smoothstep(0.0, 0.24, edge_d)
+                    # Slim 1.0mm TPR pad with two subtle transverse flex slits
+                    flex_slit = 1.0 - 0.28 * (
+                        math.exp(-((tv - 0.28) * 7.5) ** 2) + math.exp(-((tv + 0.28) * 7.5) ** 2)
+                    )
+                    th = 0.00015 + chamfer * 0.00090 * flex_slit
+                v_top = bm.verts.new(hit + rdir * th)
+                rigid_vert_bones[v_top] = bone_name
+                row.append(v_top)
+            grid.append(row)
+
+        for iv in range(v_steps):
+            for iu in range(u_steps):
+                bm.faces.new((grid[iv][iu], grid[iv][iu + 1], grid[iv + 1][iu + 1], grid[iv + 1][iu]))
 
     for s in ('l', 'r'):
-        sx = 1.0 if s == 'l' else -1.0
         lm = landmarks[s]
-        wr = lm['wrist']
-        dorsal = Vector((0.94 * sx, 0.16, 0.28)).normalized()
-
-        # 1. Main dorsal MCP knuckle bridge across index..pinky knuckles
-        p_idx = lm['index'][0]
-        p_mid = lm['middle'][0]
-        p_rng = lm['ring'][0]
-        p_pnk = lm['pinky'][0]
-        # Shift slightly proximally (~6mm back from MCP center) so it sits cleanly on metacarpal heads
-        knuckle_dir = (p_mid - wr).normalized()
-        arc_pts = [p_idx, p_mid, p_rng, p_pnk]
-        # Build u_vec (index->pinky) and v_vec (proximal->distal)
-        u_vec = (p_pnk - p_idx).normalized()
-        v_vec = (knuckle_dir - u_vec * knuckle_dir.dot(u_vec)).normalized()
-        k_center = (p_idx + p_pnk) * 0.5 - v_vec * 0.008
-
-        def mcp_center(su, sv):
-            # Follow natural arch of knuckles along U
-            t01 = (su + 1.0) * 0.5
-            if t01 < 0.333:
-                p = p_idx.lerp(p_mid, t01 / 0.333)
-            elif t01 < 0.666:
-                p = p_mid.lerp(p_rng, (t01 - 0.333) / 0.333)
-            else:
-                p = p_rng.lerp(p_pnk, (t01 - 0.666) / 0.334)
-            return p - v_vec * 0.008 - u_vec * (su * 0.036)
-
-        def mcp_thickness(su, sv, edge_d):
-            # 4 subtle domed knuckle lobes along su at [-0.68, -0.22, +0.24, +0.68]
-            bevel = smoothstep(0.0, 0.20, edge_d)
-            lobe = 0.0
-            for kc in (-0.68, -0.22, 0.24, 0.68):
-                du = (su - kc) / 0.22
-                dv = sv / 0.65
-                lobe = max(lobe, math.exp(-(du * du + dv * dv * 1.4)))
-            # Subtle center channel groove at sv ~ 0
-            flex_groove = 1.0 - 0.14 * math.exp(-(sv * 4.5) ** 2)
-            return 0.0006 + bevel * (0.0018 + 0.0022 * lobe) * flex_groove
-
-        add_projected_plate(
-            24, 10, mcp_center, u_vec, v_vec, dorsal,
-            0.037, 0.013, mcp_thickness, f'hand_{s}',
-        )
-
-        # 2. Low-profile dorsal proximal-phalanx bumper pads on the 4 fingers
+        build_lobed_knuckle_guard(s, lm, f'hand_{s}')
         for d in ('index', 'middle', 'ring', 'pinky'):
-            pts = lm[d]
-            f_dir = (pts[1] - pts[0]).normalized()
-            f_u = f_dir.cross(dorsal).normalized()
-            f_c = pts[0].lerp(pts[1], 0.52)
-
-            def pad_center(su, sv, c=f_c):
-                return c
-
-            def pad_th(su, sv, edge_d):
-                bevel = smoothstep(0.0, 0.28, edge_d)
-                # Two slim horizontal flex ribs
-                rib = 1.0 - 0.22 * math.exp(-((abs(sv) - 0.22) * 8.0) ** 2)
-                return bevel * 0.0019 * rib
-
-            half_w = 0.0052 if d == 'pinky' else 0.0064
-            half_l = (pts[1] - pts[0]).length * 0.30
-            add_projected_plate(
-                8, 8, pad_center, f_u, f_dir, dorsal,
-                half_w, half_l, pad_th, f'{d}_01_{s}',
-            )
+            build_conformed_finger_pad(s, d, lm, f'{d}_01_{s}')
 
     bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
     bm.verts.index_update()
     rigid_idx_bones = {v.index: bname for v, bname in rigid_vert_bones.items()}
     bm.to_mesh(armour.data)
     bm.free()
+    bm_g.free()
     for p in armour.data.polygons:
         p.use_smooth = True
     armour.data.update()
@@ -1756,6 +1797,7 @@ def bake_skin_textures(skin_low, skin_high, landmarks):
     px, py, pz = pos_3d[:, :, 0], pos_3d[:, :, 1], pos_3d[:, :, 2]
     knuckle_mask = np.zeros((sz, sz), dtype=np.float32)
     tip_mask = np.zeros((sz, sz), dtype=np.float32)
+    wrist_vein_mask = np.zeros((sz, sz), dtype=np.float32)
     nail_mask = np.zeros((sz, sz), dtype=np.float32)
     nail_free_edge = np.zeros((sz, sz), dtype=np.float32)
     nail_lunula = np.zeros((sz, sz), dtype=np.float32)
@@ -1765,17 +1807,27 @@ def bake_skin_textures(skin_low, skin_high, landmarks):
         lm = landmarks[s]
         dorsal_w = np.array([0.94 * sx, 0.16, 0.28], dtype=np.float32)
         dorsal_w /= np.linalg.norm(dorsal_w)
-        dorsal_align = np.clip(wn_3d[:, :, 0] * dorsal_w[0] + wn_3d[:, :, 1] * dorsal_w[1] + wn_3d[:, :, 2] * dorsal_w[2], 0.0, 1.0)
+        dorsal_dot = wn_3d[:, :, 0] * dorsal_w[0] + wn_3d[:, :, 1] * dorsal_w[1] + wn_3d[:, :, 2] * dorsal_w[2]
+        dorsal_align = np.clip(dorsal_dot, 0.0, 1.0)
+        volar_align = np.clip(-dorsal_dot, 0.0, 1.0)
+
+        # Sub-dermal blue hint on the volar/inner wrist (side mask keeps L/R separate)
+        side_mask = (px * sx > 0.15).astype(np.float32)
+        wr, el = lm['wrist'], lm['elbow']
+        ax_up = (el - wr).normalized()
+        along_wrist = (px - wr.x) * ax_up.x + (py - wr.y) * ax_up.y + (pz - wr.z) * ax_up.z
+        w_zone = np.exp(-((along_wrist - 0.014) / 0.030) ** 2) * np.clip((volar_align - 0.12) / 0.60, 0.0, 1.0)
+        wrist_vein_mask = np.maximum(wrist_vein_mask, side_mask * w_zone * (0.45 + 0.55 * mottle))
 
         for d in DIGITS:
             pts = lm[d]
-            # Knuckle / joint redness around 01 (MCP), 02 (PIP), 03 (DIP)
+            # Knuckle / joint redness & dry skin around 01 (MCP), 02 (PIP), 03 (DIP)
             for j_idx, rad, amp in ((0, 0.016, 0.75), (1, 0.012, 0.65), (2, 0.010, 0.50)):
                 jp = pts[j_idx]
                 dist2 = (px - jp.x) ** 2 + (py - jp.y) ** 2 + (pz - jp.z) ** 2
                 knuckle_mask = np.maximum(knuckle_mask, amp * np.exp(-dist2 / (rad * rad)) * (0.35 + 0.65 * dorsal_align))
 
-            # Fingertip vascular flush (around distal segment 03 -> tip)
+            # Fingertip vascular flush & oiliness (around distal segment 03 -> tip)
             p_dip, p_tip = pts[2], pts[3]
             seg = p_tip - p_dip
             seg_len = max(1e-4, seg.length)
@@ -1815,36 +1867,40 @@ def bake_skin_textures(skin_low, skin_high, landmarks):
             nail_lunula = np.maximum(nail_lunula, lun)
 
     # 3. Compose linear skin albedo
-    # Base healthy Caucasian/olive-warm soldier skin (linear RGB)
-    base_skin = np.array([0.46, 0.285, 0.205], dtype=np.float32)
-    cool_var = np.array([0.39, 0.265, 0.200], dtype=np.float32)
-    warm_red = np.array([0.44, 0.195, 0.145], dtype=np.float32)  # vascular redness for knuckles/tips
-    crease_col = np.array([0.24, 0.135, 0.100], dtype=np.float32)
+    # Natural, slightly weathered light-medium soldier skin (neutral-warm, not orange)
+    base_skin = np.array([0.45, 0.315, 0.250], dtype=np.float32)
+    cool_var = np.array([0.38, 0.285, 0.240], dtype=np.float32)
+    warm_red = np.array([0.44, 0.235, 0.195], dtype=np.float32)  # subtle rose flush for knuckles/tips
+    vein_blue = np.array([0.27, 0.295, 0.335], dtype=np.float32)  # sub-dermal blue at wrist
+    crease_col = np.array([0.24, 0.155, 0.125], dtype=np.float32)
 
     m_f = np.clip((mottle - 0.35) / 0.35, 0.0, 1.0)[:, :, None]
-    albedo = base_skin * (1.0 - 0.28 * m_f) + cool_var * (0.28 * m_f)
+    albedo = base_skin * (1.0 - 0.32 * m_f) + cool_var * (0.32 * m_f)
     # Subtle micro-pore brightness modulation
     pore_var = (np.mean(n_pore[:, :, :2], axis=2) - 0.5)[:, :, None]
-    albedo *= (1.0 + pore_var * 0.10)
-    # Vascular redness on knuckles and fingertips
-    red_fac = np.clip(knuckle_mask * 0.42 + tip_mask * 0.38, 0.0, 0.65)[:, :, None]
+    albedo *= (1.0 + pore_var * 0.09)
+    # Subtle sub-dermal blue undertone on inner/volar wrist
+    vein_fac = np.clip(wrist_vein_mask * 0.20, 0.0, 0.24)[:, :, None]
+    albedo = albedo * (1.0 - vein_fac) + vein_blue * vein_fac
+    # Subtle vascular redness on knuckles and fingertips
+    red_fac = np.clip(knuckle_mask * 0.28 + tip_mask * 0.26, 0.0, 0.40)[:, :, None]
     albedo = albedo * (1.0 - red_fac) + warm_red * red_fac
     # Darken creases & nail grooves slightly
-    cr_fac = (creases * 0.48)[:, :, None]
+    cr_fac = (creases * 0.45)[:, :, None]
     albedo = albedo * (1.0 - cr_fac) + crease_col * cr_fac
 
-    # Fingernail coloring: pinkish-ivory nail bed + pale lunula + lighter ivory free edge
-    nail_bed_col = np.array([0.56, 0.37, 0.33], dtype=np.float32)
-    lunula_col = np.array([0.66, 0.54, 0.49], dtype=np.float32)
-    free_edge_col = np.array([0.76, 0.70, 0.60], dtype=np.float32)
+    # Fingernail coloring: pinkish nail bed + pale lunula + lighter ivory free edge
+    nail_bed_col = np.array([0.55, 0.36, 0.33], dtype=np.float32)
+    lunula_col = np.array([0.65, 0.55, 0.51], dtype=np.float32)
+    free_edge_col = np.array([0.76, 0.71, 0.63], dtype=np.float32)
     nm = nail_mask[:, :, None]
     albedo = albedo * (1.0 - nm) + nail_bed_col * nm
     lm_f = (nail_lunula * 0.55)[:, :, None]
     albedo = albedo * (1.0 - lm_f) + lunula_col * lm_f
-    fe_f = (nail_free_edge * 0.85)[:, :, None]
+    fe_f = (nail_free_edge * 0.88)[:, :, None]
     albedo = albedo * (1.0 - fe_f) + free_edge_col * fe_f
 
-    # Multiply subtle ambient occlusion into albedo crevices (0.25 weight so PBR AO handles the rest)
+    # Multiply subtle ambient occlusion into albedo crevices (0.22 weight so PBR AO handles the rest)
     albedo *= (0.78 + 0.22 * ao[:, :, None])
 
     # 4. Combine macro sculpt normal + fine pore micro-normal (attenuate pores on smooth nails)
@@ -1856,9 +1912,10 @@ def bake_skin_textures(skin_low, skin_high, landmarks):
     nv /= np.sqrt(np.maximum(np.sum(nv * nv, axis=2, keepdims=True), 1e-8))
     n_final = nv * 0.5 + 0.5
 
-    # 5. ORM: R=AO, G=Roughness, B=Metallic (0)
-    rough = 0.56 + 0.08 * (mottle - 0.5) + 0.10 * creases - 0.08 * tip_mask
-    rough = rough * (1.0 - nail_mask) + 0.27 * nail_mask
+    # 5. ORM: R=AO, G=Roughness (oilier fingertips, drier knuckles), B=Metallic (0)
+    rough = 0.54 + 0.07 * (mottle - 0.5) + 0.14 * knuckle_mask - 0.14 * tip_mask + 0.10 * creases
+    nail_r = 0.24 + 0.08 * nail_free_edge
+    rough = rough * (1.0 - nail_mask) + nail_r * nail_mask
     rough = np.clip(rough, 0.22, 0.82)
     orm = np.stack([np.clip(ao, 0.0, 1.0), rough, np.zeros_like(ao)], axis=2)
 
@@ -1961,7 +2018,7 @@ def build_box_cc0_bake_mat(name, color_path, disp_path, rough_path, scale, tint_
     return mat
 
 
-def bake_cc0_material_set(target_objs, context_objs, mat_prefix, size, bake_mat_fn, margin=10):
+def bake_cc0_material_set(target_objs, context_objs, mat_prefix, size, bake_mat_fn, margin=10, save=True):
     """Bake Albedo, Normal (OpenGL +Y), and ORM (AO, Roughness, Metallic=0) for a material group."""
     print(f'Baking {mat_prefix} ({size}px)...')
 
@@ -1993,15 +2050,221 @@ def bake_cc0_material_set(target_objs, context_objs, mat_prefix, size, bake_mat_
     alb *= (0.86 + 0.14 * ao[:, :, None])
     orm = np.stack([np.clip(ao, 0.0, 1.0), np.clip(rgh, 0.05, 1.0), np.zeros_like(ao)], axis=2)
 
-    save_image_webp(numpy_to_img(f'out_{mat_prefix}_alb', alb, is_srgb=True),
-                    os.path.join(OUT_TEX_DIR, f'arms_{mat_prefix}_albedo.webp'), quality=85)
-    save_image_webp(numpy_to_img(f'out_{mat_prefix}_nrm', nrm, is_srgb=False),
-                    os.path.join(OUT_TEX_DIR, f'arms_{mat_prefix}_normal.webp'), quality=92)
-    save_image_webp(numpy_to_img(f'out_{mat_prefix}_orm', orm, is_srgb=False),
-                    os.path.join(OUT_TEX_DIR, f'arms_{mat_prefix}_orm.webp'), quality=85)
-
     for im in (img_alb, img_nrm, img_rgh, img_ao):
         bpy.data.images.remove(im)
+
+    if save:
+        save_image_webp(numpy_to_img(f'out_{mat_prefix}_alb', alb, is_srgb=True),
+                        os.path.join(OUT_TEX_DIR, f'arms_{mat_prefix}_albedo.webp'), quality=85)
+        save_image_webp(numpy_to_img(f'out_{mat_prefix}_nrm', nrm, is_srgb=False),
+                        os.path.join(OUT_TEX_DIR, f'arms_{mat_prefix}_normal.webp'), quality=92)
+        save_image_webp(numpy_to_img(f'out_{mat_prefix}_orm', orm, is_srgb=False),
+                        os.path.join(OUT_TEX_DIR, f'arms_{mat_prefix}_orm.webp'), quality=85)
+    return alb, nrm, orm
+
+
+def enhance_glove_textures(glove, strap, alb, nrm, orm, landmarks):
+    """Add stitched panel seams (finger sides + hand back + palm patch) and Rubber004 grip patches."""
+    sz = alb.shape[0]
+    for o in bpy.data.objects:
+        o.hide_render = (o != glove)
+
+    # Bake glove UV coverage mask, 3D position, 3D normal, and Rubber004 grip normal/roughness
+    mat_pos = bpy.data.materials.new('_BakeGlovePos')
+    mat_pos.use_nodes = True
+    nt = mat_pos.node_tree
+    nt.nodes.clear()
+    out = nt.nodes.new('ShaderNodeOutputMaterial')
+    emit = nt.nodes.new('ShaderNodeEmission')
+    geom = nt.nodes.new('ShaderNodeNewGeometry')
+    v_add = nt.nodes.new('ShaderNodeVectorMath'); v_add.operation = 'ADD'
+    v_add.inputs[1].default_value = (0.6, 0.4, -0.6)
+    v_mul = nt.nodes.new('ShaderNodeVectorMath'); v_mul.operation = 'MULTIPLY'
+    v_mul.inputs[1].default_value = (1.0 / 1.2, 1.0 / 0.8, 1.0 / 0.9)
+    nt.links.new(geom.outputs['Position'], v_add.inputs[0])
+    nt.links.new(v_add.outputs['Vector'], v_mul.inputs[0])
+    nt.links.new(v_mul.outputs['Vector'], emit.inputs['Color'])
+    nt.links.new(emit.outputs['Emission'], out.inputs['Surface'])
+    glove.data.materials.clear()
+    glove.data.materials.append(mat_pos)
+
+    img_pos = new_bake_image('g_pos', sz, is_srgb=False)
+    run_bake(glove, 'EMIT', img_pos, samples=1, margin=4)
+    pos_3d = img_to_numpy(img_pos)[:, :, :3] * np.array([1.2, 0.8, 0.9], dtype=np.float32) + np.array([-0.6, -0.4, 0.6], dtype=np.float32)
+
+    # World normal
+    vn_mul = nt.nodes.new('ShaderNodeVectorMath'); vn_mul.operation = 'MULTIPLY_ADD'
+    vn_mul.inputs[1].default_value = (0.5, 0.5, 0.5)
+    vn_mul.inputs[2].default_value = (0.5, 0.5, 0.5)
+    nt.links.new(geom.outputs['Normal'], vn_mul.inputs[0])
+    nt.links.new(vn_mul.outputs['Vector'], emit.inputs['Color'])
+    img_wn = new_bake_image('g_wn', sz, is_srgb=False)
+    run_bake(glove, 'EMIT', img_wn, samples=1, margin=4)
+    wn_3d = img_to_numpy(img_wn)[:, :, :3] * 2.0 - 1.0
+
+    # Glove island mask (white on glove, 0 on strap)
+    emit.inputs['Color'].default_value = (1.0, 1.0, 1.0, 1.0)
+    nt.links.new(emit.outputs['Emission'], out.inputs['Surface'])
+    for l in list(nt.links):
+        if l.to_node == emit and l.to_socket.name == 'Color':
+            nt.links.remove(l)
+    img_msk = new_bake_image('g_msk', sz, is_srgb=False)
+    run_bake(glove, 'EMIT', img_msk, samples=1, margin=2)
+    g_mask = (img_to_numpy(img_msk)[:, :, 0] > 0.5).astype(np.float32)
+
+    # Bake Rubber004 textured grip normal & roughness on glove
+    mat_grip = build_box_cc0_bake_mat(
+        '_BakeGloveGrip',
+        os.path.join(TEX_SRC, 'Rubber004', 'Rubber004_2K-JPG_Color.jpg'),
+        os.path.join(TEX_SRC, 'Rubber004', 'Rubber004_2K-JPG_Displacement.jpg'),
+        os.path.join(TEX_SRC, 'Rubber004', 'Rubber004_2K-JPG_Roughness.jpg'),
+        scale=38.0,
+        tint_rgb=(0.25, 0.26, 0.28),
+        rough_range=(0.72, 0.88),
+        bump_dist=0.00045,
+    )
+    glove.data.materials.clear()
+    glove.data.materials.append(mat_grip)
+    img_gn = new_bake_image('g_grip_n', sz, is_srgb=False)
+    img_gr = new_bake_image('g_grip_r', sz, is_srgb=False)
+    run_bake(glove, 'NORMAL', img_gn, samples=2, margin=6)
+    run_bake(glove, 'ROUGHNESS', img_gr, samples=2, margin=6)
+    grip_nrm = img_to_numpy(img_gn)[:, :, :3]
+    grip_rgh = img_to_numpy(img_gr)[:, :, 0]
+
+    for im in (img_pos, img_wn, img_msk, img_gn, img_gr):
+        bpy.data.images.remove(im)
+
+    px, py, pz = pos_3d[:, :, 0], pos_3d[:, :, 1], pos_3d[:, :, 2]
+    d_seam = np.full((sz, sz), 1.0, dtype=np.float32)
+    s_seam = np.zeros((sz, sz), dtype=np.float32)
+    grip_mask = np.zeros((sz, sz), dtype=np.float32)
+
+    def add_seam(dist_field, arc_field):
+        nonlocal d_seam, s_seam
+        mask = dist_field < d_seam
+        d_seam = np.where(mask, dist_field, d_seam)
+        s_seam = np.where(mask, arc_field, s_seam)
+
+    for s in ('l', 'r'):
+        sx = 1.0 if s == 'l' else -1.0
+        lm = landmarks[s]
+        wr = lm['wrist']
+        mid_mcp = lm['middle'][0]
+        hand_dir = (mid_mcp - wr).normalized()
+        dorsal_w = np.array([0.94 * sx, 0.16, 0.28], dtype=np.float32)
+        dorsal_w /= np.linalg.norm(dorsal_w)
+        hand_np = np.array([hand_dir.x, hand_dir.y, hand_dir.z], dtype=np.float32)
+        lat_hand = np.cross(hand_np, dorsal_w)
+        lat_hand /= max(1e-5, np.linalg.norm(lat_hand))
+
+        side_m = (px * sx > 0.18).astype(np.float32)
+        dx, dy, dz = px - wr.x, py - wr.y, pz - wr.z
+        along_h = dx * hand_np[0] + dy * hand_np[1] + dz * hand_np[2]
+        lat_h = dx * lat_hand[0] + dy * lat_hand[1] + dz * lat_hand[2]
+        n_dors_h = wn_3d[:, :, 0] * dorsal_w[0] + wn_3d[:, :, 1] * dorsal_w[1] + wn_3d[:, :, 2] * dorsal_w[2]
+        palmar = np.clip(-n_dors_h, 0.0, 1.0)
+        dorsal = np.clip(n_dors_h, 0.0, 1.0)
+
+        # 1. Palm grip patch (rounded rectangle on palmar hand)
+        c_along, half_a = 0.052, 0.029
+        c_lat, half_l = 0.002 * sx, 0.032
+        qa = np.abs(along_h - c_along) - (half_a - 0.010)
+        ql = np.abs(lat_h - c_lat) - (half_l - 0.010)
+        d_palm = np.sqrt(np.maximum(qa, 0.0) ** 2 + np.maximum(ql, 0.0) ** 2) + np.minimum(np.maximum(qa, ql), 0.0) - 0.010
+        palm_p = np.clip((-d_palm + 0.0015) / 0.003, 0.0, 1.0) * np.clip((palmar - 0.25) / 0.25, 0.0, 1.0) * side_m
+        grip_mask = np.maximum(grip_mask, palm_p)
+        # Stitched perimeter seam around palm grip patch
+        palm_seam_d = np.where((side_m > 0.5) & (palmar > 0.25), np.abs(d_palm), 1.0)
+        add_seam(palm_seam_d, along_h + lat_h)
+
+        # 2. Back-of-hand tactical panel seams (two diverging dorsal lines + wrist gauntlet seam)
+        in_dors_panel = (side_m > 0.5) & (dorsal > 0.30) & (along_h > 0.014) & (along_h < 0.078)
+        target_lat = 0.018 + 0.014 * np.clip((along_h - 0.016) / 0.058, 0.0, 1.0)
+        d_back_panel = np.where(in_dors_panel, np.abs(np.abs(lat_h) - target_lat), 1.0)
+        add_seam(d_back_panel, along_h)
+        # Transverse cuff/wrist seam around gauntlet base
+        in_cuff = (side_m > 0.5) & (np.abs(along_h - 0.016) < 0.012)
+        d_cuff = np.where(in_cuff, np.abs(along_h - 0.016), 1.0)
+        add_seam(d_cuff, lat_h + n_dors_h * 0.04)
+
+        # 3. Finger side seams + volar/fingertip grip patches
+        for d in DIGITS:
+            pts = lm[d]
+            n_d = np.array([0.65 * sx, -0.76, 0.15], dtype=np.float32) if d == 'thumb' else dorsal_w
+            n_d /= np.linalg.norm(n_d)
+            n_dot = wn_3d[:, :, 0] * n_d[0] + wn_3d[:, :, 1] * n_d[1] + wn_3d[:, :, 2] * n_d[2]
+            for j in (0, 1, 2):
+                p0, p1 = pts[j], pts[j + 1]
+                seg = p1 - p0
+                slen = max(1e-4, seg.length)
+                su = np.array([seg.x, seg.y, seg.z], dtype=np.float32) / slen
+                fx, fy, fz = px - p0.x, py - p0.y, pz - p0.z
+                proj = fx * su[0] + fy * su[1] + fz * su[2]
+                perp = np.sqrt(np.maximum(0.0, fx * fx + fy * fy + fz * fz - proj * proj))
+                on_seg = (side_m > 0.5) & (perp < 0.014) & (proj > -0.004) & (proj < slen + 0.004)
+                # Finger side seams run along the lateral equator (n_dot ~ 0)
+                d_fside = np.where(on_seg & (np.abs(n_dot) < 0.38), np.abs(n_dot) * 0.0085, 1.0)
+                add_seam(d_fside, proj + j * 0.03)
+
+                # Volar grip patches: full-finger fingertip & middle pads on ring/pinky, proximal/mid volar on others
+                is_grip_seg = (j in (1, 2)) if d in ('ring', 'pinky') else (j in (0, 1))
+                if is_grip_seg:
+                    f_palm = np.clip((-n_dot - 0.25) / 0.25, 0.0, 1.0)
+                    f_ax = np.clip((proj - 0.002) / 0.003, 0.0, 1.0) * (1.0 - np.clip((proj - (slen - 0.001)) / 0.003, 0.0, 1.0))
+                    f_perp = (perp < 0.013).astype(np.float32)
+                    grip_mask = np.maximum(grip_mask, side_m * f_palm * f_ax * f_perp)
+
+    # Mask out strap pixels
+    d_seam = np.where(g_mask > 0.5, d_seam, 1.0)
+    grip_mask *= g_mask
+
+    # Compute height field H(u, v) in meters for seam groove + lockstitch thread dashes
+    groove_h = -0.00055 * np.exp(-(d_seam / 0.00072) ** 2)
+    d_stitch = np.abs(d_seam - 0.0011)
+    dash = np.clip((np.cos(2.0 * np.pi * s_seam / 0.0030) - 0.05) / 0.45, 0.0, 1.0)
+    stitch_mask = np.exp(-(d_stitch / 0.00044) ** 2) * dash * g_mask
+    thread_h = 0.00038 * stitch_mask
+    H = groove_h + thread_h
+
+    # Scale-invariant tangent-space normal from physical 3D UV derivatives dP/du, dP/dv
+    dP_du = np.gradient(pos_3d, axis=1)
+    dP_dv = np.gradient(pos_3d, axis=0)
+    len_du = np.sqrt(np.sum(dP_du * dP_du, axis=2))
+    len_dv = np.sqrt(np.sum(dP_dv * dP_dv, axis=2))
+    # Suppress gradient across UV island boundaries where pos_3d jumps (>3mm/pixel)
+    valid_grad = (g_mask > 0.5) & (len_du > 1e-6) & (len_du < 0.003) & (len_dv > 1e-6) & (len_dv < 0.003)
+    dH_du = np.gradient(H, axis=1)
+    dH_dv = np.gradient(H, axis=0)
+    slope_u = np.where(valid_grad, np.clip(dH_du / np.maximum(len_du, 1e-6), -1.8, 1.8), 0.0)
+    slope_v = np.where(valid_grad, np.clip(dH_dv / np.maximum(len_dv, 1e-6), -1.8, 1.8), 0.0)
+    n_s = np.stack([-slope_u, -slope_v, np.ones_like(slope_u)], axis=2)
+    n_s /= np.sqrt(np.sum(n_s * n_s, axis=2, keepdims=True))
+    n_stitch_01 = n_s * 0.5 + 0.5
+
+    # Combine base glove normal + grip patch Rubber004 normal + stitched seam normal
+    nrm_grip_blend = blend_normals_rnm(nrm, grip_nrm, strength=0.90)
+    gm3 = grip_mask[:, :, None]
+    nrm_out = nrm * (1.0 - gm3) + nrm_grip_blend * gm3
+    nrm_out = blend_normals_rnm(nrm_out, n_stitch_01, strength=1.0)
+
+    # Albedo: darker tactical rubberized grip patch + subtle seam groove AO + charcoal-grey thread dashes
+    groove_ao = np.exp(-(d_seam / 0.00075) ** 2) * g_mask
+    alb_out = alb * (1.0 - 0.30 * gm3) * (1.0 - 0.32 * groove_ao[:, :, None])
+    st3 = stitch_mask[:, :, None]
+    alb_out = alb_out * (1.0 - 0.45 * st3) + np.array([0.14, 0.145, 0.155], dtype=np.float32) * (0.45 * st3)
+
+    # ORM: grip patch roughness from Rubber004, slightly matte thread
+    rgh_out = orm[:, :, 1] * (1.0 - grip_mask) + grip_rgh * grip_mask
+    rgh_out = rgh_out * (1.0 - 0.5 * stitch_mask) + 0.78 * (0.5 * stitch_mask)
+    orm_out = np.stack([orm[:, :, 0], np.clip(rgh_out, 0.05, 1.0), orm[:, :, 2]], axis=2)
+
+    save_image_webp(numpy_to_img('out_glove_alb', alb_out, is_srgb=True),
+                    os.path.join(OUT_TEX_DIR, 'arms_glove_albedo.webp'), quality=85)
+    save_image_webp(numpy_to_img('out_glove_nrm', nrm_out, is_srgb=False),
+                    os.path.join(OUT_TEX_DIR, 'arms_glove_normal.webp'), quality=92)
+    save_image_webp(numpy_to_img('out_glove_orm', orm_out, is_srgb=False),
+                    os.path.join(OUT_TEX_DIR, 'arms_glove_orm.webp'), quality=85)
 
 
 def bake_all_textures(skin_low, skin_high, glove, strap, armour, sleeve, landmarks):
@@ -2036,7 +2299,10 @@ def bake_all_textures(skin_low, skin_high, glove, strap, armour, sleeve, landmar
         )
 
     # Bake glove/strap AO without sleeve occlusion so tucked gauntlet doesn't turn pitch-black
-    bake_cc0_material_set([glove, strap], {skin_low, glove, strap, armour}, 'glove', 1024, glove_bake_mat, margin=8)
+    g_alb, g_nrm, g_orm = bake_cc0_material_set(
+        [glove, strap], {skin_low, glove, strap, armour}, 'glove', 1024, glove_bake_mat, margin=8, save=False
+    )
+    enhance_glove_textures(glove, strap, g_alb, g_nrm, g_orm, landmarks)
 
     # Knuckle Armour -> mat_armour (1024px) using ambientCG Plastic012B (fine matte polymer)
     def armour_bake_mat(_obj):
@@ -2154,7 +2420,7 @@ def make_glb_external_textures(glb_path, tex_dir):
         bin_data = f.read(blen)
 
     tex_files = sorted(
-        (f for f in os.listdir(tex_dir) if f.startswith('arms_') and f.endswith('.webp')),
+        (f for f in os.listdir(tex_dir) if f.startswith(('arms_', 'escapement_')) and f.endswith('.webp')),
         key=lambda f: -len(f),
     )
     img_bvs = set()
@@ -2240,7 +2506,6 @@ def export_vaughn_glb(arm_obj, game_objs):
         export_keep_originals=False,
     )
     make_glb_external_textures(OUT_GLB, OUT_TEX_DIR)
-    print(f'Exported GLB: {OUT_GLB} ({os.path.getsize(OUT_GLB) / 1024:.1f} KB)')
     print(f'Exported GLB: {OUT_GLB} ({os.path.getsize(OUT_GLB) / 1024:.1f} KB)')
 
 
@@ -2445,94 +2710,131 @@ def render_previews(arm_obj, game_objs):
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('--stage', default='full')
+    parser.add_argument('--skip-arm-bakes', action='store_true', help='Reuse existing arms_*.webp textures')
+    parser.add_argument('--checkpoint', default='/home/box/.gemini/antigravity-cli/brain/46b9050b-ca80-4ed3-bd22-4252417252cf/scratch/pre_escapement.blend')
     args, _ = parser.parse_known_args(sys.argv[sys.argv.index('--') + 1:] if '--' in sys.argv else [])
 
-    t0 = time.time()
-    skin_low, skin_high = load_source_arms()
-    landmarks = find_arm_landmarks(skin_low)
-    arm_obj = build_armature(landmarks)
-    assign_skin_weights(skin_low, arm_obj, landmarks)
-    spread_rest_fingers(arm_obj, skin_low, skin_high)
-    print(f'Skin low polys={len(skin_low.data.polygons)}, verts={len(skin_low.data.vertices)}, elapsed={time.time()-t0:.1f}s')
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    import json
+    import build_escapement
 
-    if args.stage == 'skin_test':
-        os.makedirs(SHOT_DIR, exist_ok=True)
-        test_pose_and_render(arm_obj, {skin_low}, os.path.join(SHOT_DIR, 'diag_skin_pose.png'))
-        return
+    if args.stage == 'escapement_only':
+        bpy.ops.wm.open_mainfile(filepath=args.checkpoint)
+        arm_obj = bpy.data.objects['Armature']
+        skin_low = bpy.data.objects['ArmSkin']
+        glove = bpy.data.objects['ArmGlove']
+        armour = bpy.data.objects['ArmArmour']
+        strap = bpy.data.objects['ArmStrap']
+        sleeve = bpy.data.objects['ArmSleeve']
+        landmarks = {
+            s: {
+                k: ([Vector(p) for p in v] if isinstance(v[0], list) else Vector(v))
+                for k, v in sd.items()
+            }
+            for s, sd in json.loads(arm_obj['landmarks_json']).items()
+        }
+    else:
+        t0 = time.time()
+        skin_low, skin_high = load_source_arms()
+        landmarks = find_arm_landmarks(skin_low)
+        arm_obj = build_armature(landmarks)
+        assign_skin_weights(skin_low, arm_obj, landmarks)
+        spread_rest_fingers(arm_obj, skin_low, skin_high)
+        print(f'Skin low polys={len(skin_low.data.polygons)}, verts={len(skin_low.data.vertices)}, elapsed={time.time()-t0:.1f}s')
 
-    glove = build_glove_mesh(skin_low, arm_obj, landmarks)
-    armour = build_armour_mesh(glove, arm_obj, landmarks)
-    strap = build_strap_mesh(glove, skin_low, arm_obj, landmarks)
-    sleeve = build_sleeve_mesh(skin_low, glove, arm_obj, landmarks)
-    for o in (skin_low, glove, armour, strap, sleeve):
-        tris = sum(len(p.vertices) - 2 for p in o.data.polygons)
-        print(f'  Part {o.name:12s}: polys={len(o.data.polygons):5d}, tris={tris:5d}')
-    total_tris = sum(sum(len(p.vertices) - 2 for p in o.data.polygons) for o in (skin_low, glove, armour, strap, sleeve))
-    print(f'  TOTAL tris = {total_tris}')
+        if args.stage == 'skin_test':
+            os.makedirs(SHOT_DIR, exist_ok=True)
+            test_pose_and_render(arm_obj, {skin_low}, os.path.join(SHOT_DIR, 'diag_skin_pose.png'))
+            return
 
-    check_posed_clearances(arm_obj, skin_low, glove, sleeve)
+        glove = build_glove_mesh(skin_low, arm_obj, landmarks)
+        armour = build_armour_mesh(glove, arm_obj, landmarks)
+        strap = build_strap_mesh(glove, skin_low, arm_obj, landmarks)
+        sleeve = build_sleeve_mesh(skin_low, glove, arm_obj, landmarks)
+        for o in (skin_low, glove, armour, strap, sleeve):
+            tris = sum(len(p.vertices) - 2 for p in o.data.polygons)
+            print(f'  Part {o.name:12s}: polys={len(o.data.polygons):5d}, tris={tris:5d}')
+        arms_tris = sum(sum(len(p.vertices) - 2 for p in o.data.polygons) for o in (skin_low, glove, armour, strap, sleeve))
+        print(f'  ARMS tris = {arms_tris}')
 
-    if args.stage == 'gear_test':
-        os.makedirs(SHOT_DIR, exist_ok=True)
-        skin_low.data.materials.append(make_clay_mat('c_skin', (0.62, 0.39, 0.29, 1.0), 0.55))
-        glove.data.materials.append(make_clay_mat('c_glove', (0.08, 0.08, 0.09, 1.0), 0.55))
-        armour.data.materials.append(make_clay_mat('c_armour', (0.14, 0.15, 0.16, 1.0), 0.40))
-        strap.data.materials.append(make_clay_mat('c_strap', (0.04, 0.04, 0.05, 1.0), 0.80))
-        sleeve.data.materials.append(make_clay_mat('c_sleeve', (0.16, 0.22, 0.29, 1.0), 0.85))
-        # Render rest pose + close-up of left hand/forearm flat spot + right hand back
-        objs = {skin_low, glove, armour, strap, sleeve}
-        for o in bpy.data.objects:
-            o.hide_render = (o not in objs)
-        scene = bpy.context.scene
-        scene.render.engine = 'CYCLES'
-        scene.cycles.device = 'CPU'
-        scene.cycles.samples = 32
-        scene.render.resolution_x = 1280
-        scene.render.resolution_y = 720
-        ldata = bpy.data.lights.new('Sun', 'SUN'); ldata.energy = 3.0
-        lobj = bpy.data.objects.new('Sun', ldata)
-        lobj.rotation_euler = (0.7, 0.2, 0.4)
-        scene.collection.objects.link(lobj)
-        cdata = bpy.data.cameras.new('Cam')
-        cobj = bpy.data.objects.new('Cam', cdata)
-        scene.collection.objects.link(cobj)
-        scene.camera = cobj
+        check_posed_clearances(arm_obj, skin_low, glove, sleeve)
 
-        # 1. Rest pose full
-        cobj.location = Vector((0.0, -1.15, 1.05))
-        cobj.rotation_euler = (Vector((0.0, -0.05, 0.96)) - cobj.location).to_track_quat('-Z', 'Y').to_euler()
-        scene.render.filepath = os.path.join(SHOT_DIR, 'diag_gear_rest.png')
-        bpy.ops.render.render(write_still=True)
+        if args.stage == 'gear_test':
+            os.makedirs(SHOT_DIR, exist_ok=True)
+            skin_low.data.materials.append(make_clay_mat('c_skin', (0.62, 0.39, 0.29, 1.0), 0.55))
+            glove.data.materials.append(make_clay_mat('c_glove', (0.08, 0.08, 0.09, 1.0), 0.55))
+            armour.data.materials.append(make_clay_mat('c_armour', (0.14, 0.15, 0.16, 1.0), 0.40))
+            strap.data.materials.append(make_clay_mat('c_strap', (0.04, 0.04, 0.05, 1.0), 0.80))
+            sleeve.data.materials.append(make_clay_mat('c_sleeve', (0.16, 0.22, 0.29, 1.0), 0.85))
+            objs = {skin_low, glove, armour, strap, sleeve}
+            for o in bpy.data.objects:
+                o.hide_render = (o not in objs)
+            scene = bpy.context.scene
+            scene.render.engine = 'CYCLES'
+            scene.cycles.device = 'CPU'
+            scene.cycles.samples = 32
+            scene.render.resolution_x = 1280
+            scene.render.resolution_y = 720
+            ldata = bpy.data.lights.new('Sun', 'SUN'); ldata.energy = 3.0
+            lobj = bpy.data.objects.new('Sun', ldata)
+            lobj.rotation_euler = (0.7, 0.2, 0.4)
+            scene.collection.objects.link(lobj)
+            cdata = bpy.data.cameras.new('Cam')
+            cobj = bpy.data.objects.new('Cam', cdata)
+            scene.collection.objects.link(cobj)
+            scene.camera = cobj
+            cobj.location = Vector((0.0, -1.15, 1.05))
+            cobj.rotation_euler = (Vector((0.0, -0.05, 0.96)) - cobj.location).to_track_quat('-Z', 'Y').to_euler()
+            scene.render.filepath = os.path.join(SHOT_DIR, 'diag_gear_rest.png')
+            bpy.ops.render.render(write_still=True)
+            return
 
-        # 2. Left hand + forearm flat spot closeup
-        cobj.location = Vector((0.80, -0.25, 0.95))
-        cobj.rotation_euler = (Vector((0.38, -0.08, 0.86)) - cobj.location).to_track_quat('-Z', 'Y').to_euler()
-        scene.render.filepath = os.path.join(SHOT_DIR, 'diag_gear_left.png')
-        bpy.ops.render.render(write_still=True)
+        # Full arms UVs -> Bakes -> Materials
+        setup_clean_uvs(skin_low, glove, strap, armour, sleeve)
+        if not args.skip_arm_bakes:
+            bake_all_textures(skin_low, skin_high, glove, strap, armour, sleeve, landmarks)
+        else:
+            bpy.data.objects.remove(skin_high, do_unlink=True)
+            if 'UV_tile' in sleeve.data.uv_layers:
+                sleeve.data.uv_layers.remove(sleeve.data.uv_layers['UV_tile'])
+        assign_final_materials(skin_low, glove, strap, armour, sleeve)
 
-        # 3. Posed grip test
-        test_pose_and_render(arm_obj, objs, os.path.join(SHOT_DIR, 'diag_gear_pose.png'))
-        return
+        # Save optional pre-escapement checkpoint for fast Escapement iteration
+        arm_obj['landmarks_json'] = json.dumps({
+            s: {k: ([list(p) for p in v] if isinstance(v, list) else list(v)) for k, v in sd.items()}
+            for s, sd in landmarks.items()
+        })
+        os.makedirs(os.path.dirname(args.checkpoint), exist_ok=True)
+        bpy.ops.wm.save_as_mainfile(filepath=args.checkpoint)
+        if args.stage == 'pre_escapement':
+            return
 
-    # Full build: UVs -> Bakes -> Materials -> GLB -> Preview renders
-    setup_clean_uvs(skin_low, glove, strap, armour, sleeve)
-    bake_all_textures(skin_low, skin_high, glove, strap, armour, sleeve, landmarks)
-    assign_final_materials(skin_low, glove, strap, armour, sleeve)
+    # Unit 2: Build, bake, rig, and verify the Escapement on the left forearm
+    esc_objs = build_escapement.build_escapement_on_arms(
+        arm_obj, skin_low, sleeve, landmarks,
+        skip_bakes=(args.stage == 'nobake_render'),
+    )
+    game_objs = [skin_low, glove, armour, strap, sleeve] + esc_objs
 
-    game_objs = [skin_low, glove, armour, strap, sleeve]
+    total_tris = sum(sum(len(p.vertices) - 2 for p in o.data.polygons) for o in game_objs)
+    esc_tris = sum(sum(len(p.vertices) - 2 for p in o.data.polygons) for o in esc_objs)
+    print(f'  Escapement tris = {esc_tris} (budget < 6000)')
+    print(f'  TOTAL tris      = {total_tris} (budget < 50000)')
+
     export_vaughn_glb(arm_obj, game_objs)
 
     if args.stage != 'nobake_render':
         render_previews(arm_obj, set(game_objs))
+        build_escapement.render_cuff_closeup(arm_obj, set(game_objs), landmarks)
 
     print('=== BUILD COMPLETE ===')
-    print(f'Total triangles: {total_tris}')
-    tex_files = sorted(f for f in os.listdir(OUT_TEX_DIR) if f.startswith('arms_'))
+    print(f'Total triangles: {total_tris} (Escapement: {esc_tris})')
+    tex_files = sorted(f for f in os.listdir(OUT_TEX_DIR) if f.startswith(('arms_', 'escapement_')))
     tot_tex_bytes = sum(os.path.getsize(os.path.join(OUT_TEX_DIR, f)) for f in tex_files)
     glb_bytes = os.path.getsize(OUT_GLB)
     print(f'GLB size: {glb_bytes / (1024*1024):.2f} MB')
     for f in tex_files:
-        print(f'  {f:28s}: {os.path.getsize(os.path.join(OUT_TEX_DIR, f)) / 1024:7.1f} KB')
+        print(f'  {f:34s}: {os.path.getsize(os.path.join(OUT_TEX_DIR, f)) / 1024:7.1f} KB')
     print(f'Textures total: {tot_tex_bytes / (1024*1024):.2f} MB')
     print(f'GLB + Textures total: {(glb_bytes + tot_tex_bytes) / (1024*1024):.2f} MB')
 
