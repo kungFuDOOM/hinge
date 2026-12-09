@@ -142,10 +142,10 @@ async function boot() {
         game.frame++;
         const cmd = input.command(dt);
         game.update(dt, cmd);
-        viewmodel.update(dt, p, cmd, time);
+        viewmodel.update(dt, p, cmd, time, game.shift.lockFrac);
         hud.update(game, dt);
       } else {
-        viewmodel.update(dt, p, idle, time);
+        viewmodel.update(dt, p, idle, time, game.shift.lockFrac);
       }
       p.applyCamera(camera, time, dt);
       world.update(dt, time, camera.position);

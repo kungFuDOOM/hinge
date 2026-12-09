@@ -61,6 +61,7 @@ export class Game {
     this.decayJuice(dt);
     // 1. SHIFT FIRST: reads this tick's command and swaps before anything moves
     this.shift.update(this, cmd, dt, this.frame);
+    this.viewmodel.lockFrac = this.shift.lockFrac;
     // 2. the player moves against the (possibly new) active collision
     this.player.update(this, cmd, dt);
     for (const d of this.dummies) d.update(dt, this.time, this);
