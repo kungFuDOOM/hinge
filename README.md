@@ -226,3 +226,13 @@ The files were copied into this repo and then adapted. The BVS repo itself wasn'
 - **Wordmark typeface**: *Barlow Semi Condensed* (Medium, SemiBold) by Jeremy Tribby,
   © 2017 The Barlow Project Authors (<https://github.com/jpt/barlow>), licensed under the
   **SIL Open Font License 1.1**. Subsetted WOFF files and the license text are in `src/ui/fonts/`.
+- **Rebuilt first-person arms** (`public/models/vaughn-arms.glb`, `public/models/textures/arms_*.webp`),
+  built by `tools/viewmodel/build_arms.py`:
+  - **Blender Studio Human Base Meshes v1.4.1** (`GEO-body_male_realistic`): base arm/hand
+    topology and Multires sculpt (knuckles, tendons, nails). License: **CC0 1.0 Universal**.
+  - **ambientCG `Leather027`** (tactical glove leather detail): **CC0 1.0 Universal**
+    (<https://ambientcg.com/view?id=Leather027>).
+  - **ambientCG `Plastic012B`** (moulded knuckle armour polymer detail): **CC0 1.0 Universal**
+    (<https://ambientcg.com/view?id=Plastic012B>).
+  - **Poly Haven `denim_fabric_05`** (grey-blue twill sleeve weave and nylon wrist strap
+    webbing): **CC0 1.0 Universal** (<https://polyhaven.com/a/denim_fabric_05>).
