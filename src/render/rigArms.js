@@ -4,13 +4,16 @@ import { loopSubdivide } from './subdivide.js';
 import { gloveMaterial } from './gloveMaterial.js';
 
 /*
- * Skinned first-person arms (public/models/pilot-arms.glb): the two arms cut from the
- * Quaternius Universal Base Characters pack (CC0, see README). Stock mesh and skeleton, no
- * resculpt. v7: the mesh gets one level of Loop subdivision at load (subdivide.js) for round
- * fingers and a clean silhouette, and one procedural material (gloveMaterial.js): a tactical
- * glove with suede palm, rubber knuckle guard and a strapped gauntlet, under a twill field-shirt
- * sleeve whose hem sits SLEEVE_AT up the forearm. Region masks are painted from the bind pose
- * (paintMasks). The arms cast and receive the viewmodel's sun shadow.
+ * Skinned first-person arms. The forearms and the skeleton are the two arms cut from the
+ * Quaternius Universal Base Characters pack (CC0, see README), with one level of Loop
+ * subdivision at load (subdivide.js). v8 replaces the stock hands with a self-made gloved hand
+ * (public/models/hands-v8.bin, built by tools/build-hands-v8.mjs): tapered fingers with knuckle
+ * and pad forms, skinned to the same bones, mirrored for the right hand. The stock hand and the
+ * lower gauntlet are trimmed (TRIM_AT) where that mesh takes over. One procedural material
+ * (gloveMaterial.js) shades both: a tactical glove with suede palm, rubber knuckle guard and a
+ * strapped gauntlet, under a twill field-shirt sleeve whose hem sits SLEEVE_AT up the forearm.
+ * Region masks are painted from the bind pose (paintMasks). The arms cast and receive the
+ * viewmodel's sun shadow.
  *
  * Nothing is keyframed. Every frame the bones are driven from the Viewmodel rig:
  *   hand bone     <- the hand frame (wrist, fingers, palm)
@@ -28,8 +31,12 @@ let _sc = 1;
 const DIGITS = ['index', 'middle', 'ring', 'pinky', 'thumb'];
 /** Sleeve hem sits this far up the forearm from the wrist (the glove gauntlet runs under it). */
 const SLEEVE_AT = 0.062, SLEEVE_BLEND = 0.004;
+/** Stock forearm triangles entirely below this (m up from the wrist) are dropped: the v8 hands cover them. */
+const TRIM_AT = 0.047;
 /** Max bend away from the bind-pose (straight) wrist. About 25 degrees. */
 const MAX_WRIST = 0.44;
+/** v8: the stock hand is ~22 cm wrist to fingertip; drawn at 93% it sits in proportion with the rifle. */
+export const HAND_SCALE = 0.93;
 
 export const ARM_SCALE = 1.0;
 
@@ -69,13 +76,58 @@ export function vnoise(u, v, n) { // periodic value noise, n cells per tile
 }
 
 export async function loadArmsAssets(baseUrl) {
-  const gltf = await new GLTFLoader().loadAsync(`${baseUrl}pilot-arms.glb`);
-  return { gltf };
+  const [gltf, hands] = await Promise.all([
+    new GLTFLoader().loadAsync(`${baseUrl}pilot-arms.glb`),
+    fetch(`${baseUrl}hands-v8.bin`).then((r) => { if (!r.ok) throw new Error(`hands-v8.bin: ${r.status}`); return r.arrayBuffer(); }),
+  ]);
+  return { gltf, hands };
+}
+
+/**
+ * v8 gloved hands (tools/build-hands-v8.mjs): the baked left hand plus its mirror image as one
+ * indexed geometry skinned to `skeleton`.
+ */
+export function handsGeometry(buf, skeleton) {
+  const dv = new DataView(buf), hb = dv.getUint32(0, true);
+  const head = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 4, hb)));
+  const n = head.vertexCount, m = head.indexCount;
+  let o = 4 + hb;
+  const P = new Float32Array(buf, o, n * 3); o += n * 12;
+  const N = new Int16Array(buf, o, n * 3); o += n * 6; o += (4 - (o % 4)) % 4;
+  const SI = new Uint8Array(buf, o, n * 4); o += n * 4;
+  const SW = new Uint8Array(buf, o, n * 4); o += n * 4;
+  const I = new Uint32Array(buf, o, m);
+  const boneIx = (name) => { const i = skeleton.bones.findIndex((b) => b.name === name); if (i < 0) throw new Error(`hands-v8: missing bone ${name}`); return i; };
+  const mapL = head.bones.map(boneIx), mapR = head.bones.map((b) => boneIx(b.replace(/_l$/, '_r')));
+  const pos = new Float32Array(n * 6), nrm = new Float32Array(n * 6), si = new Uint16Array(n * 8), sw = new Float32Array(n * 8), idx = new Uint32Array(m * 2);
+  for (let i = 0; i < n; i++) {
+    for (let c = 0; c < 3; c++) {
+      pos[i * 3 + c] = P[i * 3 + c]; nrm[i * 3 + c] = N[i * 3 + c] / 32767;
+      const r = (n + i) * 3 + c, mir = c === 0 ? -1 : 1; // mirror x
+      pos[r] = P[i * 3 + c] * mir; nrm[r] = (N[i * 3 + c] / 32767) * mir;
+    }
+    for (let c = 0; c < 4; c++) {
+      si[i * 4 + c] = mapL[SI[i * 4 + c]]; sw[i * 4 + c] = SW[i * 4 + c] / 255;
+      si[(n + i) * 4 + c] = mapR[SI[i * 4 + c]]; sw[(n + i) * 4 + c] = SW[i * 4 + c] / 255;
+    }
+  }
+  for (let t = 0; t < m; t += 3) {
+    idx[t] = I[t]; idx[t + 1] = I[t + 1]; idx[t + 2] = I[t + 2];
+    idx[m + t] = n + I[t]; idx[m + t + 1] = n + I[t + 2]; idx[m + t + 2] = n + I[t + 1]; // mirrored winding
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  g.setAttribute('normal', new THREE.BufferAttribute(nrm, 3));
+  g.setAttribute('skinIndex', new THREE.BufferAttribute(si, 4));
+  g.setAttribute('skinWeight', new THREE.BufferAttribute(sw, 4));
+  g.setIndex(new THREE.BufferAttribute(idx, 1));
+  g.computeBoundingSphere();
+  return g;
 }
 
 export class RigArms {
   constructor(assets) {
-    const { gltf } = assets;
+    const { gltf, hands } = assets;
     this.root = gltf.scene;
     this.root.scale.setScalar(ARM_SCALE);
     this.root.updateMatrixWorld(true);
@@ -132,7 +184,16 @@ export class RigArms {
       }
       this.sides[s] = side;
     }
-    this.paintMasks();
+    this.paintMasks(mesh.geometry);
+    // v8: the stock hands are replaced by the baked gloved hands; their gauntlet runs up under
+    // the sleeve hem and blends back into the stock forearm, which is trimmed below TRIM_AT
+    this.hands = new THREE.SkinnedMesh(handsGeometry(hands, skel), null);
+    this.paintMasks(this.hands.geometry);
+    this.trimStockHands();
+    mesh.parent.add(this.hands);
+    this.hands.position.copy(mesh.position); this.hands.quaternion.copy(mesh.quaternion); this.hands.scale.copy(mesh.scale);
+    this.hands.updateMatrixWorld(true);
+    this.hands.bind(skel, mesh.bindMatrix);
     const nrm = mesh.material?.normalMap || null;
     if (nrm) nrm.colorSpace = THREE.NoColorSpace;
     const prev = mesh.material;
@@ -142,8 +203,10 @@ export class RigArms {
     U.uKnuckle.value = kn.reduce((a, v) => a + v.y, 0) / kn.length;
     U.uHandW.value = Math.max(...kn.map((v) => Math.abs(v.x * this.sides.l.flipX - 0.004))) + 0.008;
     if (prev && prev !== mesh.material) { prev.normalMap = null; prev.dispose(); }
-    mesh.frustumCulled = false;
-    mesh.castShadow = mesh.receiveShadow = true;
+    // the hands share the glove shader without the stock normal map (their forms are modelled)
+    this.hands.material = gloveMaterial(null);
+    Object.assign(this.hands.material.userData.u, { uSleeveAt: U.uSleeveAt, uKnuckle: U.uKnuckle, uHandW: U.uHandW });
+    for (const o of [mesh, this.hands]) { o.frustumCulled = false; o.castShadow = o.receiveShadow = true; }
   }
 
   /**
@@ -151,8 +214,8 @@ export class RigArms {
    *   aSleeve 0 on the glove, 1 on the sleeve; aHand hand-frame position (thumb side +x);
    *   aMask   (bone-axis height the palm/back seam runs through, fingertip-bone weight, proximal-phalanx weight).
    */
-  paintMasks() {
-    const geo = this.mesh.geometry, pos = geo.attributes.position;
+  paintMasks(geo) {
+    const pos = geo.attributes.position;
     const SI = geo.attributes.skinIndex, SW = geo.attributes.skinWeight, bones = this.mesh.skeleton.bones;
     const tipBone = bones.map((b) => /(_03|_04_leaf)_[lr]$/.test(b.name));
     const proxBone = bones.map((b) => /^(index|middle|ring|pinky)_01_[lr]$/.test(b.name));
@@ -214,6 +277,14 @@ export class RigArms {
     geo.setAttribute('aMask', new THREE.BufferAttribute(mask, 3));
   }
 
+  /** Drop the stock triangles below TRIM_AT up the forearm (the hands and the lower gauntlet). */
+  trimStockHands() {
+    const geo = this.mesh.geometry, S = geo.attributes.aHand, idx = geo.index.array, keep = [];
+    const below = (i) => -S.getY(i) < TRIM_AT;
+    for (let t = 0; t < idx.length; t += 3) if (!(below(idx[t]) && below(idx[t + 1]) && below(idx[t + 2]))) keep.push(idx[t], idx[t + 1], idx[t + 2]);
+    geo.setIndex(keep);
+  }
+
   /** Forearm cross-section `d` metres up from the wrist, in lowerarm bone space. */
   section(s, d) {
     const sd = this.sides[s], pos = this.mesh.geometry.attributes.position;
@@ -262,7 +333,9 @@ export class RigArms {
     _upPos.copy(_elbow).addScaledVector(_up, -sd.upperLen * k);
     this.setWorld(sd.upper, _upPos, _upperQ);
     this.setWorld(sd.lower, _elbow, _lowerQ);
+    _sc = k * HAND_SCALE;
     this.setWorld(sd.hand, _wrist, _handQ);
+    _sc = k;
     for (const d of DIGITS) {
       const p = pose[d], js = sd.digits[d];
       for (let i = 0; i < 3; i++) {
