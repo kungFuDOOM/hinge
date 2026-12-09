@@ -33,8 +33,22 @@ const _ms = new THREE.Vector3();
 
 /* Viewmodel light rig per timeline: key (upper left, front), fill (low right), rim (behind right). */
 export const LOOK = {
-  then: { sky: 0xe6d0a6, ground: 0x4e3622, hemi: 0.5, key: 0xffc885, keyI: 2.2, fill: 0x9c8a74, fillI: 0.45, rim: 0xffe0b0, rimI: 1.5, env: 0.45 },
-  now: { sky: 0x6c9799, ground: 0x182120, hemi: 0.45, key: 0xc4e8e4, keyI: 1.4, fill: 0x4f8186, fillI: 0.5, rim: 0x4fe0d0, rimI: 2.6, env: 0.4 },
+  then: { sky: 0xe6d0a6, ground: 0x4e3622, hemi: 0.52, key: 0xffc885, keyI: 2.2, fill: 0x9c8a74, fillI: 0.48, rim: 0xffe0b0, rimI: 1.5, env: 0.55 },
+  now: { sky: 0x6c9799, ground: 0x182120, hemi: 0.52, key: 0xc4e8e4, keyI: 1.65, fill: 0x4f8186, fillI: 0.58, rim: 0x4fe0d0, rimI: 2.5, env: 0.5 },
+};
+
+const RIFLE_ENV = {
+  Metal: 0.75,
+  Steel: 0.85,
+  Optic: 0.85,
+  Bronze: 0.85,
+  Brass: 0.9,
+  Glass: 0.9,
+  Polymer: 0.45,
+  MagPoly: 0.45,
+  Grip: 0.35,
+  Rubber: 0.25,
+  Accent: 0,
 };
 
 function placeholderMaterials() {
@@ -49,8 +63,10 @@ function placeholderMaterials() {
 }
 
 export class Viewmodel {
-  constructor(envMap, glowTex) {
+  constructor(envMap, glowTex, { low = false } = {}) {
     const M = placeholderMaterials();
+    this.low = low;
+    this.shadowEnabled = !low;
     this.scene = new THREE.Scene();
     this.scene.environment = envMap;
     this.scene.environmentIntensity = 0.7;
@@ -59,6 +75,17 @@ export class Viewmodel {
     // Own light rig, retinted per timeline in applyLook()
     this.hemi = new THREE.HemisphereLight(0xffffff, 0x000000, 1);
     this.key = new THREE.DirectionalLight(0xffffff, 1); this.key.position.set(-1.3, 2.2, 0.9);
+    this.key.castShadow = this.shadowEnabled;
+    if (this.shadowEnabled) {
+      this.key.shadow.mapSize.set(512, 512);
+      this.key.shadow.bias = -0.0005;
+      this.key.shadow.normalBias = 0.003;
+      const sc = this.key.shadow.camera;
+      sc.left = -0.6; sc.right = 0.6; sc.top = 0.6; sc.bottom = -0.6;
+      sc.near = 1.5; sc.far = 4.5;
+      this.key.target.position.set(0.05, -0.08, -0.45);
+      this.scene.add(this.key.target);
+    }
     this.fill = new THREE.DirectionalLight(0xffffff, 1); this.fill.position.set(1.6, -0.4, 1.2);
     this.rim = new THREE.DirectionalLight(0xffffff, 1); this.rim.position.set(1.7, 0.9, -1.6);
     this.scene.add(this.hemi, this.key, this.fill, this.rim);
@@ -245,6 +272,17 @@ export class Viewmodel {
       this.scene.add(this.dropped);
 
       this.rifle = R;
+      for (const [k, m] of Object.entries(R.materials)) {
+        if (k in RIFLE_ENV) m.envMapIntensity = RIFLE_ENV[k];
+      }
+      for (const part of [P.Body, P.Mag, P.Charge, P.BoltRelease, P.Trigger, this.magNewMesh]) {
+        part.traverse((o) => {
+          if (o.isMesh && o.material !== R.materials.Accent && o.material !== R.materials.Glass) {
+            o.castShadow = this.shadowEnabled;
+            o.receiveShadow = this.shadowEnabled;
+          }
+        });
+      }
       this._attachParts();
       return true;
     } catch (err) {
@@ -256,7 +294,7 @@ export class Viewmodel {
   /** Load Vaughn's animated arms & Escapement (public/models/vaughn-arms.glb); falls back to gun-only on failure. */
   async loadArms(baseUrl) {
     try {
-      const arms = await loadVaughnArms(baseUrl);
+      const arms = await loadVaughnArms(baseUrl, { shadow: this.shadowEnabled });
       this.arms = arms;
       this.rig = arms;
       arms.escapement.timeline = this.timeline;

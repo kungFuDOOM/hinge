@@ -24,23 +24,27 @@ import { Game } from './game/game.js';
  * timeline (input-to-swap = 0 frames).
  *
  * Test hooks: ?autostart=1 (skip the title, no pointer lock), ?timeline=then|now,
- * ?pos=x,y,z ?yaw=rad ?pitch=rad, ?low=1 (no bloom/MSAA), ?nodebug=1, window.__hinge.
+ * ?pos=x,y,z ?yaw=rad ?pitch=rad, ?low=1 (no GTAO/bloom/MSAA/viewmodel shadow), ?nodebug=1, window.__hinge.
  */
 const $ = (id) => document.getElementById(id);
 const params = new URLSearchParams(location.search);
 
 async function boot() {
   const canvas = $('game');
-  const pipeline = new Pipeline(canvas, { low: params.get('low') === '1' });
+  const low = params.get('low') === '1';
+  const pipeline = new Pipeline(canvas, { low });
   const scene = new THREE.Scene();
   const camera = new THREE.PerspectiveCamera(76, innerWidth / innerHeight, 0.08, 600);
 
   const pmrem = new THREE.PMREMGenerator(pipeline.renderer);
-  const envMap = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+  const roomEnv = new RoomEnvironment();
+  const envMap = pmrem.fromScene(roomEnv, 0.04).texture;
+  roomEnv.dispose();
+  pmrem.dispose();
 
   const world = new World(scene);
   const fx = new FX(scene);
-  const viewmodel = new Viewmodel(envMap, fx.glowTex);
+  const viewmodel = new Viewmodel(envMap, fx.glowTex, { low });
   pipeline.setup(scene, camera, viewmodel.scene, viewmodel.camera);
   await Promise.all([viewmodel.loadRifle(`${import.meta.env.BASE_URL}models/`), viewmodel.loadArms(`${import.meta.env.BASE_URL}models/`)]);
   const audio = new Audio();
@@ -174,7 +178,7 @@ async function boot() {
     /** A real press through the input path (same as Q). */
     press() { input.shiftAt = performance.now(); input.pressed.add('Shift'); },
     /** Instant timeline set without effects (for screenshots). */
-    setTimeline(tl) { game.swapTimeline(tl); hud.setTimeline(tl); audio.setBeds(tl); viewmodel.timeline = tl; },
+    setTimeline(tl) { game.swapTimeline(tl); hud.setTimeline(tl); audio.setBeds(tl); viewmodel.timeline = tl; if (viewmodel.arms) viewmodel.arms.escapement.timeline = tl; },
     spamTest: (n, s) => debug.spamTest(n, s),
     info: () => ({ calls: pipeline.renderer.info.render.calls, programs: pipeline.renderer.info.programs.length, timeline: world.timeline, layers: camera.layers.mask }),
   };

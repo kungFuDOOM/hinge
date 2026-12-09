@@ -8,10 +8,20 @@ const _xAxis = new THREE.Vector3(1, 0, 0);
 const _zAxis = new THREE.Vector3(0, 0, 1);
 const _q = new THREE.Quaternion();
 
+const ARM_ENV = {
+  mat_skin: 0.3,
+  mat_sleeve: 0.3,
+  mat_glove: 0.6,
+  mat_armour: 0.75,
+  mat_escapement: 0.85,
+  mat_escapement_ceramic: 0.55,
+  mat_escapement_ring: 0.2,
+};
+
 /** Load public/models/vaughn-arms.glb (with external textures/*.webp and animation clips). */
-export async function loadVaughnArms(baseUrl) {
+export async function loadVaughnArms(baseUrl, opts) {
   const gltf = await new GLTFLoader().loadAsync(`${baseUrl}vaughn-arms.glb`);
-  return new VaughnArms(gltf);
+  return new VaughnArms(gltf, opts);
 }
 
 /**
@@ -20,7 +30,7 @@ export async function loadVaughnArms(baseUrl) {
  * additive trigger-finger curl on fire, and Escapement feedback.
  */
 export class VaughnArms {
-  constructor(gltf) {
+  constructor(gltf, { shadow = false } = {}) {
     this.root = gltf.scene;
     this.fov = 62;
     this.meshes = [];
@@ -29,9 +39,14 @@ export class VaughnArms {
     this.root.traverse((o) => {
       if (o.isMesh) {
         o.frustumCulled = false;
-        o.castShadow = false;
-        o.receiveShadow = false;
-        if (o.material) o.material.fog = false;
+        const isRing = o.name === 'escapement_ring';
+        const isFace = o.name === 'escapement_dial' || o.name === 'escapement_sweep';
+        o.castShadow = shadow && !isRing && !isFace;
+        o.receiveShadow = shadow && !isRing;
+        if (o.material) {
+          o.material.fog = false;
+          if (o.material.name in ARM_ENV) o.material.envMapIntensity = ARM_ENV[o.material.name];
+        }
         this.meshes.push(o);
         if (o.isSkinnedMesh && o.name === 'ArmSkin') this.mesh = o;
       }
